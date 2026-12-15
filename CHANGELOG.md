@@ -1,0 +1,31 @@
+# Changelog
+
+## 0.5.2
+
+- Scan guild professions on characters without their own professions, even when the client's generated profession link is invalid or missing.
+- Keep the original clicked link and verify its crafter against the guild roster.
+- Preserve and automatically scan a profession the player selects while a queued scan is running.
+- Add GitHub installation instructions and automatic release packaging.
+
+## 0.5.1
+
+- Recognize higher-rank profession spell IDs and store them under the base profession.
+- Improve empty-directory guidance and status diagnostics.
+
+## 0.5.0
+
+- Collect links and synchronize observations automatically.
+- Retry failed links and periodically recover missed synchronization.
+- Simplify the main toolbar; retain troubleshooting commands.
+
+## 0.4.x
+
+- Verify guild membership, archive departed characters, and keep each guild's collection separate.
+- Add Characters, pinning and local hide/restore controls.
+- Fix link queue stalls caused by an idle crafting repeat count or cached window state.
+
+## 0.3.x
+
+- Add a minimap button, guide, and improved classic profession layout.
+- Show eight supported professions, with Cooking and First Aid last.
+- Relay independently collected profession observations.

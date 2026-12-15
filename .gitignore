@@ -1,0 +1,14 @@
+dist/
+__pycache__/
+*.py[cod]
+.venv/
+.guildcraft-test-runtime/
+*.zip
+*.bak
+WTF/
+SavedVariables/
+GuildCraft-DB-backups/
+.guildcraft-tools/
+GuildCraftExport*.json
+.env
+.env.*

@@ -1,0 +1,858 @@
+"""Lua 5.1 behavior checks. Test dependency: lupa (not needed by the addon)."""
+from pathlib import Path
+import sys
+import unittest
+import json
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT.parents[2] / '.guildcraft-test-runtime'))
+from lupa.lua51 import LuaRuntime
+
+MOCK = r'''
+clock=0; epoch=1800000000; player='Alice'; guild='Test Guild'; linked=false; combat=false
+activeLink=nil; linkedOwner=nil; openedLinks={}; closeCount=0
+sent={}; prints={}; frames={}; whispers={}; chatlinks={}; completeRoster=true
+local methods={}
+function methods:SetScript(k,v) self.scripts[k]=v end
+function methods:GetScript(k) return self.scripts[k] end
+function methods:RegisterEvent(e)
+ assert(e~='GET_ITEM_INFO_RECEIVED','This event does not exist in original 3.3.5')
+ self.events[e]=true
+end
+function methods:SetSize(w,h) self.width=w; self.height=h end
+function methods:SetWidth(w) self.width=w end
+function methods:SetHeight(h) self.height=h end
+function methods:GetWidth() return self.width or 500 end
+function methods:GetHeight() return self.height or 500 end
+function methods:GetParent() return self.parent end
+function methods:SetParent(parent) self.parent=parent end
+function methods:GetFrameLevel() return 1 end
+function methods:GetEffectiveScale() return 1 end
+function methods:GetCenter() return 100,100 end
+function methods:SetPoint(...) self.point={...} end
+function methods:ClearAllPoints() self.point=nil end
+function methods:SetText(t) self.textValue=tostring(t or '') end
+function methods:GetText() return self.textValue or '' end
+function methods:Show() local old=self.shown; self.shown=true; if not old and self.scripts.OnShow then self.scripts.OnShow(self) end end
+function methods:Hide() self.shown=false; if self.scripts.OnHide then self.scripts.OnHide(self) end end
+function methods:IsShown() return self.shown end
+function methods:SetTexture(t) self.texture=t end
+function methods:GetStringHeight() return math.max(12,math.ceil(#self:GetText()/60)*12) end
+function methods:SetVerticalScroll(n) self.scroll=n end
+function methods:SetScrollChild(c) self.child=c end
+function methods:SetOwner(o) self.owner=o end
+function methods:SetHyperlink(l) self.link=l end
+function methods:AddLine(t) self.lines=self.lines or {}; self.lines[#self.lines+1]=t end
+function methods:ClearLines() self.lines={} end
+local function noOp() end
+for _,name in ipairs({'SetBackdrop','SetBackdropColor','SetBackdropBorderColor','SetFont','SetFontObject','SetTextColor',
+ 'SetJustifyH','SetTexCoord','SetAlpha','SetScale','SetFrameStrata','SetClampedToScreen','EnableMouse','EnableMouseWheel',
+ 'SetMovable','RegisterForDrag','StartMoving','StopMovingOrSizing','SetTextInsets','SetAutoFocus','SetMaxLetters',
+ 'ClearFocus','SetWordWrap','SetNonSpaceWrap','SetFrameLevel','RegisterForClicks'}) do methods[name]=noOp end
+function CreateFrame(kind,name,parent,template)
+ local f=setmetatable({kind=kind,name=name,parent=parent,template=template,scripts={},events={},shown=true},{__index=methods})
+ frames[#frames+1]=f; if name then _G[name]=f end; return f
+end
+function methods:CreateFontString() return CreateFrame('FontString',nil,self) end
+function methods:CreateTexture() return CreateFrame('Texture',nil,self) end
+function methods:SetHighlightTexture(t) self.highlight=self:CreateTexture(); self.highlight:SetTexture(t) end
+function methods:GetHighlightTexture() return self.highlight end
+UIParent=CreateFrame('Frame'); UIParent:SetSize(1920,1080)
+Minimap=CreateFrame('Frame','Minimap',UIParent); Minimap:SetSize(140,140)
+function GetCursorPosition() return 180,100 end
+GameTooltip=CreateFrame('GameTooltip')
+GameFontHighlightSmall={}; UISpecialFrames={}; SlashCmdList={}; RAID_CLASS_COLORS={MAGE={r=.4,g=.7,b=1}}
+DEFAULT_CHAT_FRAME={AddMessage=function(_,t) prints[#prints+1]=t end}
+function UnitName() return player end
+function GetRealmName() return 'Epoch' end
+function GetGuildInfo() return guild end
+function GuildRoster() end
+function GetTime() return clock end
+function time() return epoch end
+function date(format,t) return os.date(format,t) end
+roster={{'Alice',true},{'Bob',true},{'Carol',true},{'Dave',true},{'Eve',true},{'Offline',false}}
+function GetNumGuildMembers() return #roster end
+function GetGuildRosterInfo(i) local r=roster[i]; return r[1],nil,nil,nil,nil,nil,nil,nil,r[2],nil,'MAGE' end
+function GetGuildRosterShowOffline() return completeRoster end
+function SetGuildRosterShowOffline(v) completeRoster=v end
+function SendAddonMessage(p,m,c,t) sent[#sent+1]={p,m,c,t} end
+function ChatFrame_SendTell(who) whispers[#whispers+1]=who end
+function ChatEdit_InsertLink(link) chatlinks[#chatlinks+1]=link end
+function IsShiftKeyDown() return false end
+function IsControlKeyDown() return false end
+function InCombatLockdown() return combat end
+repeatCount=1; casting=false; channeling=false
+function GetTradeskillRepeatCount() return repeatCount end
+function UnitCastingInfo() return casting and 'Crafting' or nil end
+function UnitChannelInfo() return channeling and 'Channeling' or nil end
+function GetTradeSkillListLink() return activeLink end
+function hooksecurefunc(name, callback)
+ local original=_G[name]
+ _G[name]=function(...) local result={original(...)}; callback(...); return unpack(result) end
+end
+function SetItemRef(raw)
+ if raw:match('^trade:') then
+  openedLinks[#openedLinks+1]=raw; activeLink=raw; linked=true
+  local guid=raw:match('^trade:%d+:%d+:%d+:([^:]+):')
+  linkedOwner=({['D4']='Dave',['E5']='Eve'})[guid]
+  GuildCraft.tradeOpen=true
+ end
+end
+function CloseTradeSkill() closeCount=closeCount+1; linked=false; activeLink=nil; GuildCraft.tradeOpen=false end
+filterName=''; slotFilter=0; classFilter=0; minLevel=0; maxLevel=0; makeable=nil
+function GetTradeSkillItemNameFilter() return filterName end
+function SetTradeSkillItemNameFilter(v) filterName=v end
+function GetTradeSkillItemLevelFilter() return minLevel,maxLevel end
+function SetTradeSkillItemLevelFilter(a,b) minLevel=a; maxLevel=b end
+function GetTradeSkillInvSlots() return 'Chest' end
+function GetTradeSkillSubClasses() return 'Potions' end
+function GetTradeSkillInvSlotFilter(i) return i==slotFilter end
+function GetTradeSkillSubClassFilter(i) return i==classFilter end
+function SetTradeSkillInvSlotFilter(i) slotFilter=i end
+function SetTradeSkillSubClassFilter(i) classFilter=i end
+function TradeSkillOnlyShowMakeable(v) makeable=v end
+function ExpandTradeSkillSubClass() expanded=true end
+function GetItemInfo(id) if id and id>0 then return 'Item '..id,'|cffffffff|Hitem:'..id..'|h[Item '..id..']|h|r',1 end end
+function GetItemCount(id) return 7 end
+function GetItemQualityColor(q) return 1,1,1 end
+function GetSpellInfo(id) if id==2259 then return 'Alchemy',nil,'alchemy-icon' elseif id==7411 then return 'Enchanting',nil,'enchant-icon' elseif id==2575 then return 'Mining' elseif id==2656 then return 'Smelting' end end
+skillLines={{'Professions',true,true,0},{'Alchemy',false,true,300}}
+function GetNumSkillLines() return #skillLines end
+function GetSkillLineInfo(i) return unpack(skillLines[i]) end
+recipes={
+ {name='Potions',kind='header'},
+ {name='Custom Potion % ~ ^',kind='optimal',spell=900001,item=900002,reagents={{id=765,name='Silverleaf',count=2}}},
+ {name='Lesser Potion',kind='easy',spell=2330,item=118,reagents={{id=2447,name='Peacebloom',count=1}}}
+}
+profession='Alchemy'
+function IsTradeSkillLinked() return linked,linkedOwner end
+function GetTradeSkillLine() return profession,300,300 end
+function GetNumTradeSkills() return #recipes end
+function GetTradeSkillInfo(i) return recipes[i].name,recipes[i].kind,1,expanded end
+function GetTradeSkillRecipeLink(i) local r=recipes[i]; return r.spell and ('|Henchant:'..r.spell..'|h['..r.name..']|h') end
+function GetTradeSkillItemLink(i) local r=recipes[i]; return r.item and ('item:'..r.item) end
+function GetTradeSkillNumMade() return 1,2 end
+function GetTradeSkillIcon() return 'Interface\\Icons\\INV_Potion_01' end
+function GetTradeSkillDescription() return 'A custom recipe, including % ~ ^ characters.' end
+function GetTradeSkillNumReagents(i) return #(recipes[i].reagents or {}) end
+function GetTradeSkillReagentInfo(i,j) local r=recipes[i].reagents[j]; if uncached then return nil end; return r.name,'icon',r.count,7 end
+function GetTradeSkillReagentItemLink(i,j) if uncached then return nil end; return 'item:'..recipes[i].reagents[j].id end
+'''
+
+
+def client(name='Alice', scan=False, before_login=None):
+    runtime = LuaRuntime(unpack_returned_tuples=True)
+    runtime.execute(MOCK)
+    runtime.globals().player = name
+    for source in (ROOT / 'GuildCraft.toc').read_text(encoding='utf-8').splitlines():
+        if source.endswith('.lua'):
+            runtime.execute((ROOT / source).read_text(encoding='utf-8'), name=source)
+    if before_login:
+        runtime.execute(before_login)
+    runtime.execute('GuildCraft:Initialize(); GuildCraft:UpdateRoster()')
+    if scan:
+        runtime.execute('GuildCraft.tradeOpen=true; GuildCraft:Scan()')
+    return runtime
+
+
+def network(clients, steps=140, start=0, drop=None):
+    packets = []
+    for tick in range(start, start + steps):
+        for lua in clients.values():
+            lua.globals().clock = tick * 0.5
+        for who, lua in clients.items():
+            lua.execute('GuildCraft:SyncTick(clock,0.5)')
+            sent = lua.globals().sent
+            for i in range(1, len(sent) + 1):
+                row = sent[i]
+                prefix, message, channel, target = row[1], row[2], row[3], row[4]
+                assert len(prefix.encode()) + len(message.encode()) <= 254
+                assert '\n' not in message and '\x00' not in message
+                packets.append((who, message))
+                for recipient, receiver in clients.items():
+                    if recipient == who or (channel == 'WHISPER' and target != recipient):
+                        continue
+                    if drop and drop(who, recipient, message):
+                        continue
+                    receiver.globals().GuildCraft.Receive(receiver.globals().GuildCraft, prefix, message, channel, who)
+            lua.execute('sent={}')
+    return packets
+
+
+def relog(lua):
+    """Reload code while preserving SavedVariables, as a later login does."""
+    for line in (ROOT / 'GuildCraft.toc').read_text(encoding='utf-8').splitlines():
+        if line.endswith('.lua'):
+            lua.execute((ROOT / line).read_text(encoding='utf-8'), name=line)
+    lua.execute('GuildCraft:Initialize(); GuildCraft:UpdateRoster()')
+
+
+class GuildCraftTests(unittest.TestCase):
+    def test_auto_queue_uses_original_links_when_link_api_returns_invalid_local_data(self):
+        lua = client(before_login="skillLines={}")
+        lua.execute('''
+        local g=GuildCraft; local oldSpell=GetSpellInfo
+        function GetSpellInfo(id)
+            if id==3908 or id==3909 then return 'Tailoring',nil,'tailoring-icon' end
+            return oldSpell(id)
+        end
+        function GetTradeSkillLine() return 'Tailoring',145,150 end
+        -- Exact invalid prefix reported by a character with no professions.
+        function GetTradeSkillListLink() return 'trade:3909:1268:0:9710:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA' end
+        TradeSkillFrame=CreateFrame('Frame'); TradeSkillFrame:Hide()
+        local open=SetItemRef
+        function SetItemRef(...) open(...); TradeSkillFrame:Show() end
+        local dave='trade:3909:145:150:D4:BBBB'
+        local eve='trade:3909:145:150:E5:CCCC'
+        g:CaptureChat('|H'..dave..'|h[Tailoring]|h','Bob',nil,nil,nil,nil,nil,nil,nil,nil,nil,'0xB0')
+        epoch=epoch+1
+        g:CaptureChat('|H'..eve..'|h[Tailoring]|h','Eve',nil,nil,nil,nil,nil,nil,nil,nil,nil,'0xE5')
+        for t=1,10 do clock=t; g.events.scripts.OnUpdate(nil,1) end
+        assert(#openedLinks==2 and closeCount==2 and not TradeSkillFrame:IsShown())
+        assert(g:CaptureQueueCounts()==0 and not g.importJob)
+        assert(not next(g.character.professions) and not g.members.Bob,'no own professions or forwarder attribution')
+        for _,owner in ipairs({'Dave','Eve'}) do
+            local p=g.members[owner].professions['3908']
+            assert(g:Count(p.recipes)==2 and p.rank==145 and p.maxRank==150)
+            local record=g.records[g:RecordID(owner,'3908',g.player)]
+            assert(record.link==(owner=='Dave' and dave or eve),'keep the original replayable link')
+            assert(g:DecodeRecord(g:EncodeRecord(record)),'observation remains relayable')
+        end
+        ''')
+
+    def test_manual_link_and_verified_view_scan_without_local_link_api(self):
+        for api in ("return nil", "return 'trade:2259:300:300:B0:ZZZZ'", "error('must not query local link while linked')"):
+            with self.subTest(api=api):
+                lua = client(before_login="skillLines={}")
+                lua.execute("function GetTradeSkillListLink() " + api + " end")
+                lua.execute('''
+                local g=GuildCraft; g.db.autoLinks=false
+                SetItemRef('trade:2259:300:300:D4:BBBB')
+                g.events.scripts.OnEvent(nil,'TRADE_SKILL_SHOW')
+                clock=1; g.events.scripts.OnUpdate(nil,1)
+                assert(g:Count(g.members.Dave.professions['2259'].recipes)==2)
+                assert(g.records[g:RecordID('Dave','2259',g.player)].link=='trade:2259:300:300:D4:BBBB')
+                assert(not next(g.character.professions) and closeCount==0,'manual view stays open')
+                -- A view opened directly by another UI has no tracked original link.
+                g.events.scripts.OnEvent(nil,'TRADE_SKILL_CLOSE')
+                linked=true; linkedOwner='Eve'
+                g.events.scripts.OnEvent(nil,'TRADE_SKILL_SHOW')
+                clock=2; g.events.scripts.OnUpdate(nil,1)
+                assert(g:Count(g.members.Eve.professions['2259'].recipes)==2)
+                assert(g.records[g:RecordID('Eve','2259',g.player)].link=='')
+                linkedOwner='Outsider'; g:Scan()
+                assert(not g.members.Outsider,'a valid API owner must still belong to this guild')
+                ''')
+
+    def test_clicking_another_link_from_same_crafter_preserves_manual_window(self):
+        lua = client()
+        lua.execute('''
+        local g=GuildCraft
+        function GetTradeSkillListLink() return nil end
+        g:CaptureChat('|Htrade:2259:300:300:D4:AAAA|h[Alchemy]|h','Dave',nil,nil,nil,nil,nil,nil,nil,nil,nil,'0xD4')
+        clock=1; g:CaptureTick(clock); clock=2; g:CaptureTick(clock)
+        assert(g.importJob and g.importJob.prepared)
+        SetItemRef('trade:2259:300:300:D4:BBBB')
+        clock=3; g.events.scripts.OnUpdate(nil,1)
+        assert(not g.importJob and closeCount==0 and g.tradeOpen,'a new click is not the automatic view')
+        assert(g.records[g:RecordID('Dave','2259',g.player)].link=='trade:2259:300:300:D4:BBBB')
+        guild='Second Guild'; g:UpdateContext(); g:UpdateRoster()
+        assert(not g.openedTradeLink and not g.members.Dave,'tracked links and recipes stay guild-scoped')
+        ''')
+
+    def test_higher_rank_links_resolve_to_all_eight_supported_professions(self):
+        lua = client()
+        lua.execute('''
+        local g=GuildCraft; local oldSpell=GetSpellInfo
+        local professions={
+            {2259,11611,'Alchemy'}, {2018,9785,'Blacksmithing'}, {7411,13920,'Enchanting'},
+            {4036,12656,'Engineering'}, {2108,10662,'Leatherworking'}, {3908,12180,'Tailoring'},
+            {2550,18260,'Cooking'}, {3273,10846,'First Aid'}
+        }
+        function GetSpellInfo(id)
+            for _,p in ipairs(professions) do if id==p[1] or id==p[2] then return p[3],nil,'profession-icon' end end
+            if id==2842 then return 'Poisons' end
+            return oldSpell(id)
+        end
+        for i,p in ipairs(professions) do
+            profession=p[3]; clock=i*10
+            local raw='trade:'..p[2]..':300:300:D4:AAAA'
+            g:CaptureChat('|H'..raw..'|h['..profession..']|h','Dave',nil,nil,nil,nil,nil,nil,nil,nil,nil,'0xD4')
+            local entry=g.store.inbox[g:LinkID(raw)]
+            assert(entry,'higher-rank link must reach the queue: '..profession)
+            assert(g:CaptureQueueCounts()==1)
+            for t=i*10,i*10+3 do clock=t; g:CaptureTick(clock) end
+            assert(entry.state=='scanned' and g:CaptureQueueCounts()==0)
+            assert(g:Count(g.members.Dave.professions[tostring(p[1])].recipes)==2)
+            assert(not g.members.Dave.professions[tostring(p[2])],'store under canonical base profession')
+        end
+        g:CaptureChat('|Htrade:2842:300:300:D4:AAAA|h[Poisons]|h','Dave',nil,nil,nil,nil,nil,nil,nil,nil,nil,'0xD4')
+        assert(g:Count(g.store.inbox)==8,'Poisons remains excluded')
+        local old=GetSpellInfo
+        function GetSpellInfo(id) if id==7411 or id==13920 then return 'Verzauberkunst',nil,'icon' end; return old(id) end
+        assert(g:LinkedProfession(g:ParseTradeLink('trade:13920:300:300:D4:BBBB'))=='7411','localized names resolve too')
+        ''')
+
+    def test_two_characters_in_different_guilds_collect_and_retain_separate_directories(self):
+        lua = client(scan=True)
+        lua.execute('''
+        GuildCraft:PublishProfession('Dave','2259',GuildCraft:Copy(GuildCraft.character.professions['2259']),'link',{observedAt=epoch})
+        player='Bob'; guild='Other Guild'; roster={{'Bob',true},{'Eve',true}}
+        ''')
+        relog(lua)
+        lua.execute('''
+        local g=GuildCraft
+        assert(not g.members.Alice and not g.members.Dave and not next(g.character.professions))
+        local professions=g:GetCatalogue(); assert(not next(professions),'new guild begins empty, not copied from another guild')
+        g.events.scripts.OnEvent(nil,'TRADE_SKILL_SHOW'); clock=1; g.events.scripts.OnUpdate(nil,1)
+        assert(g.character.professions['2259'] and g:GetCatalogue()['2259'])
+        g.events.scripts.OnEvent(nil,'TRADE_SKILL_CLOSE')
+        local old=GetSpellInfo
+        function GetSpellInfo(id) if id==13920 then return 'Enchanting',nil,'icon' end; return old(id) end
+        profession='Enchanting'
+        g:CaptureChat('|Htrade:13920:300:300:E5:AAAA|h[Enchanting]|h','Eve',nil,nil,nil,nil,nil,nil,nil,nil,nil,'0xE5')
+        for t=5,9 do clock=t; g:CaptureTick(clock) end
+        assert(g.members.Eve and g:GetCatalogue()['7411'])
+        player='Alice'; guild='Test Guild'; roster={{'Alice',true},{'Dave',true}}
+        ''')
+        relog(lua)
+        lua.execute('''
+        local g=GuildCraft
+        assert(g.members.Alice and g.members.Dave and not g.members.Bob and not g.members.Eve)
+        assert(g:Count(g.character.professions['2259'].recipes)==2)
+        player='Bob'; guild='Other Guild'; roster={{'Bob',true},{'Eve',true}}
+        ''')
+        relog(lua)
+        lua.execute("assert(GuildCraft.members.Bob and GuildCraft.members.Eve and not GuildCraft.members.Dave)")
+
+    def test_periodic_auto_sync_recovers_dropped_login_announcements(self):
+        alice, bob = client(scan=True), client('Bob')
+        network({'Alice': alice, 'Bob': bob}, steps=140,
+                drop=lambda sender, receiver, msg: msg == 'Q' or msg.startswith('H~'))
+        bob.execute('assert(not GuildCraft.members.Alice)')
+        messages_before = len(bob.globals().prints)
+        packets = network({'Alice': alice, 'Bob': bob}, start=140, steps=680)
+        bob.execute("assert(GuildCraft:Count(GuildCraft.members.Alice.professions['2259'].recipes)==2)")
+        self.assertEqual(len(bob.globals().prints), messages_before, 'automatic sync stays quiet')
+        self.assertLessEqual(sum(msg == 'Q' for _, msg in packets), 2, 'at most one scheduled check per client in this interval')
+
+    def test_automatic_link_backoff_recovers_without_manual_retry(self):
+        lua = client()
+        lua.execute('''
+        local g=GuildCraft; local open=SetItemRef; local calls=0
+        function SetItemRef(...)
+            calls=calls+1
+            if calls<=2 then error('temporary link failure') end
+            open(...)
+        end
+        g:CaptureChat('|Htrade:2259:300:300:D4:AAAA|h[Alchemy]|h','Dave',nil,nil,nil,nil,nil,nil,nil,nil,nil,'0xD4')
+        for t=1,30 do clock=t; g:CaptureTick(clock) end
+        assert(calls==1 and not g.manualCapture)
+        local pending,waiting=g:CaptureQueueCounts(); assert(pending==1 and waiting==1)
+        for t=31,150 do clock=t; g:CaptureTick(clock) end
+        assert(calls==2,'failed links must back off instead of opening continuously')
+        for t=151,160 do clock=t; g:CaptureTick(clock) end
+        assert(calls==3 and g:CaptureQueueCounts()==0 and g.members.Dave)
+        ''')
+
+    def test_automation_upgrade_and_later_explicit_pause_persist(self):
+        lua = client(before_login="GuildCraftDB={autoLinks=false,characters={},guilds={}}")
+        lua.execute('''
+        local g=GuildCraft; assert(g.db.autoLinks and g.db.automationVersion==1)
+        g.events.scripts.OnEvent(nil,'TRADE_SKILL_SHOW')
+        clock=1; g.events.scripts.OnUpdate(nil,1)
+        assert(g.character.professions['2259'],'own profession scans automatically from the game event')
+        SlashCmdList.GUILDCRAFT('autolinks off'); assert(not g.db.autoLinks)
+        ''')
+        relog(lua)
+        lua.execute('assert(GuildCraft.db.autoLinks==false)')
+
+    def test_idle_repeat_count_one_reads_automatically_with_guildcraft_open(self):
+        lua = client()
+        lua.execute('''
+        local g=GuildCraft; g:Toggle()
+        g:CaptureChat('|Htrade:2259:300:300:D4:AAAA|h[Alchemy]|h','Dave',nil,nil,nil,nil,nil,nil,nil,nil,nil,'0xD4')
+        g:CaptureChat('|Htrade:2259:300:300:E5:AAAA|h[Alchemy]|h','Eve',nil,nil,nil,nil,nil,nil,nil,nil,nil,'0xE5')
+        assert(GetTradeskillRepeatCount()==1 and not g:CaptureWaitReason())
+        for t=1,12 do clock=t; g:CaptureTick(clock) end
+        assert(#openedLinks==2 and g:CaptureQueueCounts()==0)
+        assert(g.window:IsShown() and g.members.Dave and g.members.Eve)
+        ''')
+
+    def test_real_busy_states_report_correct_reason_and_resume(self):
+        lua = client()
+        lua.execute('''
+        local g=GuildCraft
+        g:CaptureChat('|Htrade:2259:300:300:D4:AAAA|h[Alchemy]|h','Dave',nil,nil,nil,nil,nil,nil,nil,nil,nil,'0xD4')
+        combat=true; g:ImportNextLink(true)
+        assert(prints[#prints]:find('combat',1,true) and not prints[#prints]:find('window',1,true))
+        combat=false; casting=true; assert(g:CaptureWaitReason():find('cast',1,true))
+        g:CaptureTick(2); assert(#openedLinks==0)
+        casting=false; channeling=true; assert(g:CaptureWaitReason():find('cast',1,true))
+        channeling=false; repeatCount=3; assert(g:CaptureWaitReason():find('queue',1,true))
+        repeatCount=1; function IsShiftKeyDown() return true end
+        assert(g:CaptureWaitReason():find('Shift',1,true))
+        function IsShiftKeyDown() return false end
+        for t=5,9 do clock=t; g:CaptureTick(clock) end
+        assert(#openedLinks==1 and g:CaptureQueueCounts()==0)
+        ''')
+
+    def test_hidden_frame_cached_link_does_not_block_and_real_window_is_protected(self):
+        lua = client()
+        lua.execute('''
+        local g=GuildCraft
+        TradeSkillFrame=CreateFrame('Frame'); TradeSkillFrame:Hide()
+        linked=true; activeLink='trade:2259:300:300:D4:AAAA'; g.tradeOpen=true
+        assert(not g:ProfessionWindowOpen(),'cached linked API data is not an open window')
+        TradeSkillFrame:Show(); linked=false
+        g:CaptureChat('|Htrade:2259:300:300:E5:AAAA|h[Alchemy]|h','Eve',nil,nil,nil,nil,nil,nil,nil,nil,nil,'0xE5')
+        g:ImportNextLink(true); assert(#openedLinks==0 and TradeSkillFrame:IsShown())
+        assert(prints[#prints]:find('WoW',1,true) and prints[#prints]:find('GuildCraft can stay open',1,true))
+        TradeSkillFrame:Hide()
+        for t=5,10 do clock=t; g:CaptureTick(clock) end
+        assert(#openedLinks==1 and g:CaptureQueueCounts()==0)
+        ''')
+
+    def test_combat_pause_does_not_expire_an_active_link_and_empty_queue_is_not_busy(self):
+        lua = client()
+        lua.execute('''
+        local g=GuildCraft
+        combat=true; g:ImportNextLink(true)
+        assert(prints[#prints]:find('No eligible',1,true),'an empty queue should not ask you to close a window')
+        combat=false
+        g:CaptureChat('|Htrade:2259:300:300:D4:AAAA|h[Alchemy]|h','Dave',nil,nil,nil,nil,nil,nil,nil,nil,nil,'0xD4')
+        clock=1; g:CaptureTick(clock); assert(g.importJob)
+        combat=true; clock=2; g:CaptureTick(clock)
+        clock=50; g:CaptureTick(clock); assert(g.importJob)
+        combat=false; clock=51; g:CaptureTick(clock); clock=52; g:CaptureTick(clock)
+        assert(not g.importJob and g:CaptureQueueCounts()==0)
+        SlashCmdList.GUILDCRAFT('status'); assert(prints[#prints]:find('0 unread links',1,true))
+        ''')
+
+    def test_minimap_navigation_help_and_no_outgoing_messages(self):
+        lua = client(scan=True)
+        lua.execute('''
+        local g=GuildCraft; local b=g.minimapButton
+        assert(b and not g.window and not g.helpWindow)
+        b.scripts.OnClick(b,'LeftButton'); assert(g.window:IsShown())
+        b.scripts.OnClick(b,'LeftButton'); assert(not g.window:IsShown())
+        b.scripts.OnClick(b,'RightButton'); assert(g.helpWindow:IsShown())
+        assert(not g.window:IsShown(),'guide can open independently')
+        for i,tab in ipairs(g.helpWindow.tabs) do
+            tab.scripts.OnClick(tab)
+            assert(g.helpWindow.page==i and g.helpWindow.scroll.scroll==0)
+            assert(g.helpWindow.sections[1].body:GetText()~='')
+        end
+        assert(g.helpWindow.sections[2].body:GetText():find('/gc sync',1,true))
+        b.scripts.OnClick(b,'RightButton'); assert(not g.helpWindow:IsShown())
+        SlashCmdList.GUILDCRAFT('help'); assert(g.helpWindow:IsShown())
+        g.helpWindow:Hide(); SlashCmdList.GUILDCRAFT('?'); assert(g.helpWindow:IsShown())
+        g.helpWindow:Hide(); g.window.helpButton.scripts.OnClick(); assert(g.helpWindow:IsShown())
+        assert(#sent==0 and #whispers==0 and #chatlinks==0,'navigation must not communicate')
+        ''')
+
+    def test_minimap_drag_persists_and_respects_button_collectors(self):
+        lua = client()
+        lua.execute('''
+        local g=GuildCraft; local b=g.minimapButton
+        b.scripts.OnDragStart(b); assert(b.scripts.OnUpdate)
+        b.scripts.OnUpdate(b); b.scripts.OnDragStop(b)
+        assert(not b.scripts.OnUpdate and g.db.minimapAngle==0)
+        assert(b.point[4]==75 and b.point[5]==0)
+        function GetMinimapShape() return 'SQUARE' end
+        g.db.minimapAngle=45; g:PositionMinimapButton()
+        assert(math.abs(b.point[4]-75)<0.001 and math.abs(b.point[5]-75)<0.001)
+        b:SetParent(CreateFrame('Frame')); b:SetPoint('CENTER',0,0)
+        local placement=b.point
+        g:PositionMinimapButton(); b.scripts.OnDragStart(b)
+        assert(b.point==placement and not b.scripts.OnUpdate,'collector owns position and drag')
+        ''')
+        relog(lua)
+        lua.execute('assert(GuildCraft.db.minimapAngle==45)')
+
+    def test_scanner_merge_linked_uncached_and_stable_revision(self):
+        lua = client(scan=True)
+        lua.execute('''
+        local g=GuildCraft; local p=g.character.professions['2259']
+        assert(g:Count(p.recipes)==2 and p.recipes.s900001.itemID==900002)
+        local revision=p.revision; epoch=epoch+90; g:Scan(); assert(p.revision==revision)
+        recipes={recipes[3]}; g:Scan(); p=g.character.professions['2259']; assert(g:Count(p.recipes)==2,'filters must not remove recipes')
+        recipes[1].name='Changed'; linked=true; g:Scan(); assert(p.recipes.s2330.name=='Lesser Potion')
+        linked=false; uncached=true; g:Scan(); assert(p.recipes.s2330.name=='Lesser Potion')
+        assert(g.scanAt~=nil,'uncached reagents should retry')
+        ''')
+
+    def test_format_roundtrip_and_reject_invalid(self):
+        lua = client(scan=True)
+        lua.execute('''
+        local g=GuildCraft; local data=g:Encode(g.character.professions['2259']); local p=g:Decode(data)
+        assert(p.recipes.s900001.name=='Custom Potion % ~ ^')
+        assert(g:Encode(p)==data and p.recipes.s900001.reagents[1].count==2)
+        assert(not g:Decode('P~Name~-1~300~0~icon'))
+        assert(not g:Decode('P~Name~10~300~0~icon^R~key~Name~icon~Cat~nan~0~1~1~'))
+        assert(not g:Decode('P~Name~10~300~0~icon^X~hello'))
+        assert(not g:Decode('P~Name|Hbad~10~300~0~icon'))
+        ''')
+
+    def test_two_clients_sync_and_catalogue(self):
+        alice, bob = client(scan=True), client('Bob')
+        packets = network({'Alice': alice, 'Bob': bob})
+        self.assertTrue(any(message.startswith('D~') for _, message in packets))
+        bob.execute('''
+        local g=GuildCraft; local p=g.members.Alice.professions['2259']; assert(g:Count(p.recipes)==2)
+        local _,list=g:GetCatalogue('2259','custom alice',true,false)
+        assert(#list==1 and list[1].crafters[1].name=='Alice')
+        g.roster.Alice.online=false
+        local _,offline=g:GetCatalogue('2259','',true,false); assert(#offline==0)
+        local _,cached=g:GetCatalogue('2259','',false,false); assert(#cached==2)
+        local _,mine=g:GetCatalogue('2259','',false,true); assert(#mine==0)
+        ''')
+
+    def test_interrupted_transfer_is_atomic_and_retry_works(self):
+        alice, bob = client(scan=True), client('Bob')
+        network({'Alice': alice, 'Bob': bob})
+        alice.execute("recipes[2].name='Updated potion'; epoch=epoch+1; GuildCraft:Scan(); GuildCraft:QueueSnapshot('2259')")
+        network({'Alice': alice, 'Bob': bob}, steps=80, start=140,
+                drop=lambda sender, receiver, msg: sender == 'Alice' and msg.startswith('D~') and '~2~' in msg)
+        bob.execute("assert(GuildCraft.members.Alice.professions['2259'].recipes.s900001.name=='Custom Potion % ~ ^')")
+        alice.execute("clock=200; GuildCraft:QueueSnapshot('2259')")
+        network({'Alice': alice, 'Bob': bob}, start=400)
+        bob.execute("assert(GuildCraft.members.Alice.professions['2259'].recipes.s900001.name=='Updated potion')")
+
+    def test_foreign_whispers_and_guild_isolation(self):
+        lua = client(scan=True)
+        lua.execute('''
+        local g=GuildCraft
+        g:Receive(g.prefix,'W~2259','WHISPER','Stranger'); assert(#g.transfers==0)
+        g:Receive(g.prefix,'X','WHISPER','Bob'); assert(g.members.Alice)
+        g:QueueSnapshot('2259'); assert(#g.transfers==1)
+        guild='Another Guild'; g:UpdateContext(); assert(#g.transfers==0 and g:Count(g.members)==1)
+        guild=nil; g:UpdateContext(); g:RequestSync(); assert(#g.controls==0)
+        ''')
+
+    def test_unlearned_profession_manifest_and_collapsed_skills(self):
+        alice, bob = client(scan=True), client('Bob')
+        network({'Alice': alice, 'Bob': bob})
+        alice.execute('''
+        skillLines={{'Professions',true,false,0},{'Defense',false,true,100}}
+        GuildCraft:PruneProfessions(); assert(GuildCraft.character.professions['2259'])
+        skillLines={{'Professions',true,true,0},{'Defense',false,true,100}}
+        GuildCraft:PruneProfessions(); assert(not GuildCraft.character.professions['2259'])
+        GuildCraft:Announce()
+        ''')
+        network({'Alice': alice, 'Bob': bob}, start=140)
+        bob.execute("assert(not GuildCraft.members.Alice or not GuildCraft.members.Alice.professions['2259'])")
+
+    def test_ui_empty_populated_and_interactions(self):
+        lua = client()
+        lua.execute('''
+        local g=GuildCraft; g:Toggle(); assert(g.window:IsShown() and g.window.summaryPanel:IsShown())
+        assert(g.window.summaryPanel.empty:IsShown() and not g.window.detailPanel:IsShown())
+        g.tradeOpen=true; g:Scan(); g:RefreshUI()
+        assert(not g.window.summaryPanel.empty:IsShown() and #g.window.summaryPanel.cards==1)
+        local card=g.window.summaryPanel.cards[1]; card.scripts.OnClick(card)
+        assert(not g.window.summaryPanel:IsShown() and g.window.detailPanel:IsShown())
+        assert(not g.window.empty:IsShown()); assert(g.window.detail.output.recipe)
+        assert(#g.window.detail.reagentRows>0 and #g.window.detail.crafterRows==1)
+        g.query='does not exist'; g:RefreshUI(); assert(g.window.empty:IsShown() and g.window.detail.empty:IsShown())
+        g.query=''; g:RefreshUI(); g:Toggle(); assert(not g.window:IsShown()); g:Toggle()
+        assert(g.window:IsShown()); assert(#sent==0 and #whispers==0)
+        local copy=g:Decode(g:Encode(g.character.professions['2259']))
+        g.members.Bob={professions={['2259']=copy}}; g:RefreshUI()
+        local d=g.window.detail
+        for _,row in ipairs(d.crafterRows) do if row.crafter.name=='Bob' then row.scripts.OnClick(row) end end
+        assert(#whispers==1 and whispers[1]=='Bob' and #sent==0)
+        g.window.detailScroll:SetVerticalScroll(300)
+        g.window.summaryButton.scripts.OnClick(g.window.summaryButton)
+        assert(g.window.summaryPanel:IsShown() and not g.window.recipePanel:IsShown())
+        local category=g.window.profRows[1]; category.scripts.OnClick(category)
+        assert(not g.showSummary and g.window.detailScroll.scroll==0)
+        ''')
+
+    def test_departed_members_verified_archived_and_restored_without_data_loss(self):
+        lua = client(scan=True)
+        lua.execute('''
+        local g=GuildCraft
+        g:PublishProfession('Dave','2259',g:Copy(g.character.professions['2259']),'link',{observedAt=epoch})
+        local id=g:RecordID('Dave','2259','Alice'); local saved=g.records[id]
+        assert(g:IsMemberVisible('Dave'))
+        table.remove(roster,4)
+        completeRoster=false; g:UpdateRoster(); assert(not g:MemberState('Dave').inactive)
+        completeRoster=true; clock=1; g:UpdateRoster()
+        assert(not g:IsMemberVisible('Dave') and not g:MemberState('Dave').inactive)
+        clock=2; g:UpdateRoster(); assert(not g:MemberState('Dave').inactive)
+        clock=7; g:UpdateRoster(); assert(g:MemberState('Dave').inactive)
+        assert(g.members.Dave and g.records[id]==saved,'archive must retain recipes and observations')
+        g:ToggleMemberPin('Dave'); assert(not g:IsMemberVisible('Dave'))
+        local _,list=g:GetCatalogue('2259','Dave',false,false); assert(#list==0)
+        roster[#roster+1]={'Dave',false}; clock=10; g:UpdateRoster()
+        assert(g:IsMemberVisible('Dave') and not g:MemberState('Dave').inactive)
+        assert(g:MemberState('Dave').pinned and g.records[id]==saved)
+        g:SetMemberHidden('Dave',true); g:UpdateRoster(); assert(not g:IsMemberVisible('Dave'))
+        g:SetMemberHidden('Dave',false); assert(g:IsMemberVisible('Dave'))
+        g:SetMemberHidden('Dave',true)
+        ''')
+        relog(lua)
+        lua.execute("assert(GuildCraft:MemberState('Dave').pinned and not GuildCraft:IsMemberVisible('Dave') and GuildCraft.members.Dave)")
+
+    def test_partial_roster_interrupts_verification_and_filter_restored(self):
+        lua = client(scan=True)
+        lua.execute('''
+        local g=GuildCraft; g.members.Stranger={professions={['2259']=g:Copy(g.character.professions['2259'])}}
+        clock=1; g:UpdateRoster()
+        completeRoster=false; clock=8; g:UpdateRoster()
+        completeRoster=true; clock=16; g:UpdateRoster()
+        assert(not g:MemberState('Stranger').inactive and not g:IsMemberVisible('Stranger'))
+        completeRoster=false; g:VerifyGuildMembers(); assert(completeRoster)
+        clock=42; g:MembershipTick(clock); assert(not completeRoster and not g.rosterVerification)
+        assert(g.members.Stranger and not g:MemberState('Stranger').inactive)
+        guild='Another Guild'; g:UpdateContext(); clock=45; g:MembershipTick(clock)
+        assert(g.rosterVerification and completeRoster,'login/context change checks the full roster automatically')
+        guild=nil; g:UpdateContext(); assert(not completeRoster and not g.rosterVerification)
+        ''')
+
+    def test_characters_confirmation_export_filter_and_guild_isolation(self):
+        lua = client(scan=True)
+        lua.execute('''
+        local g=GuildCraft
+        g:PublishProfession('Dave','2259',g:Copy(g.character.professions['2259']),'link',{observedAt=epoch})
+        g:ToggleCharacters(); local w=g.charactersWindow
+        local row
+        for _,r in ipairs(w.rows) do if r.entry and r.entry.name=='Dave' then row=r end end
+        assert(row and row.professions:GetText()=='Alchemy')
+        row.hide.scripts.OnClick(); assert(w.pendingHide and g:IsMemberVisible('Dave'))
+        w.cancel.scripts.OnClick(); assert(not w.pendingHide and g:IsMemberVisible('Dave'))
+        row.hide.scripts.OnClick(); w.confirm.scripts.OnClick()
+        assert(not g:IsMemberVisible('Dave') and g.members.Dave)
+        for _,m in ipairs(GuildCraftAPI.GetSnapshot().members) do assert(m.name~='Dave') end
+        row.hide.scripts.OnClick(); assert(g:IsMemberVisible('Dave'))
+        row.hide.scripts.OnClick(); guild='Another Guild'; g:UpdateContext(); w.confirm.scripts.OnClick()
+        assert(not g:MemberState('Dave').hidden,'pending confirmation cannot affect another guild')
+        ''')
+
+    def test_multiple_links_close_lingering_frame_and_clear_stale_busy_state(self):
+        lua = client()
+        lua.execute('''
+        local g=GuildCraft
+        TradeSkillFrame=CreateFrame('Frame'); TradeSkillFrame:Hide()
+        local open=SetItemRef
+        function SetItemRef(...) open(...); TradeSkillFrame:Show() end
+        function HideUIPanel(frame) frame:Hide() end
+        g:CaptureChat('|Htrade:2259:300:300:D4:AAAA|h[Alchemy]|h','Dave',nil,nil,nil,nil,nil,nil,nil,nil,nil,'0xD4')
+        epoch=epoch+1
+        g:CaptureChat('|Htrade:2259:300:300:E5:AAAA|h[Alchemy]|h','Eve',nil,nil,nil,nil,nil,nil,nil,nil,nil,'0xE5')
+        for t=1,7 do clock=t; g:CaptureTick(clock) end
+        assert(g.members.Dave and g.members.Eve and closeCount==2)
+        assert(not TradeSkillFrame:IsShown() and not g.importJob)
+        for _,entry in pairs(g.store.inbox) do assert(entry.state=='scanned') end
+        g.tradeOpen=true; assert(not g:ProfessionWindowOpen(),'late events cannot permanently block the queue')
+        ''')
+
+    def test_manual_link_queue_waits_and_drains_with_auto_disabled(self):
+        lua = client()
+        lua.execute('''
+        local g=GuildCraft; g.db.autoLinks=false
+        g:CaptureChat('|Htrade:2259:300:300:D4:AAAA|h[Alchemy]|h','Dave',nil,nil,nil,nil,nil,nil,nil,nil,nil,'0xD4')
+        g:CaptureChat('|Htrade:2259:300:300:E5:AAAA|h[Alchemy]|h','Eve',nil,nil,nil,nil,nil,nil,nil,nil,nil,'0xE5')
+        combat=true; g:ImportNextLink(true); assert(g.manualCapture and #openedLinks==0)
+        combat=false
+        for t=1,12 do clock=t; g:CaptureTick(clock) end
+        assert(closeCount==2 and not g.manualCapture and not g.importJob)
+        ''')
+
+    def test_failed_link_does_not_starve_later_links_and_unsupported_ignored(self):
+        lua = client()
+        lua.execute('''
+        local g=GuildCraft; local open=SetItemRef
+        function SetItemRef(raw,...) if not raw:find(':D4:',1,true) then open(raw,...) end end
+        g:CaptureChat('|Htrade:2259:300:300:D4:AAAA|h[Alchemy]|h','Dave',nil,nil,nil,nil,nil,nil,nil,nil,nil,'0xD4')
+        epoch=epoch+1
+        g:CaptureChat('|Htrade:2259:300:300:E5:AAAA|h[Alchemy]|h','Eve',nil,nil,nil,nil,nil,nil,nil,nil,nil,'0xE5')
+        g:CaptureChat('|Htrade:2842:300:300:D4:AAAA|h[Poisons]|h','Dave',nil,nil,nil,nil,nil,nil,nil,nil,nil,'0xD4')
+        assert(g:Count(g.store.inbox)==2)
+        for t=1,23 do clock=t; g:CaptureTick(clock) end
+        assert(g.members.Eve and next(g.members.Eve.professions['2259'].recipes))
+        assert(#openedLinks==1,'failed oldest link must yield to the next untried link')
+        ''')
+
+    def test_temporarily_empty_roster_keeps_offline_collection(self):
+        lua = client(scan=True)
+        lua.execute('''
+        local g=GuildCraft; g.members.Offline={professions={}}
+        roster={}; g:UpdateRoster(); assert(g.members.Offline and g.roster.Alice)
+        ''')
+
+    def test_enchantment_without_output_item(self):
+        alice, bob = client(), client('Bob')
+        alice.execute('''
+        profession='Enchanting'; skillLines={{'Enchanting',false,true,300}}
+        recipes={{name='Enchant Chest',kind='optimal',spell=900100,reagents={{id=10940,name='Dust',count=2}}}}
+        GuildCraft.tradeOpen=true; GuildCraft:Scan()
+        ''')
+        network({'Alice': alice, 'Bob': bob})
+        bob.execute('''
+        local g=GuildCraft; local p=g.members.Alice.professions['7411']
+        assert(p.recipes.s900100.itemID==0 and p.recipes.s900100.spellID==900100)
+        g:Toggle(); g:SelectProfession('7411'); assert(g.window.detail.output.link:find('enchant:900100',1,true))
+        assert(g.window.detail.recipeButton.link:find('enchant:900100',1,true))
+        ''')
+
+    def test_auto_capture_without_addon_waits_and_restores_filters(self):
+        lua = client()
+        lua.execute('''
+        local g=GuildCraft
+        local msg='Crafting! |cffffd000|Htrade:2259:300:300:D4:AAAA|h[Alchemy]|h|r'
+        g:CaptureChat(msg,'Dave',nil,nil,nil,nil,nil,nil,nil,nil,nil,'0x00000000000000D4')
+        assert(g:Count(g.store.inbox)==1 and not g.character.professions['2259'])
+        combat=true; g:CaptureTick(5); assert(#openedLinks==0)
+        combat=false; g.tradeOpen=true; g:CaptureTick(10); assert(#openedLinks==0)
+        g.tradeOpen=false; filterName='saved filter'; slotFilter=1; classFilter=1; minLevel=10; maxLevel=20
+        clock=15; g:CaptureTick(clock); assert(#openedLinks==1 and g.importJob)
+        clock=16; g:CaptureTick(clock); assert(filterName==nil and slotFilter==0)
+        clock=17; g:CaptureTick(clock)
+        assert(not g.importJob and closeCount==1)
+        assert(filterName=='saved filter' and slotFilter==1 and classFilter==1 and minLevel==10 and maxLevel==20)
+        assert(g:Count(g.members.Dave.professions['2259'].recipes)==2)
+        assert(not g.character.professions['2259'],'linked skills must never become your own')
+        local r=g.members.Dave.professions['2259'].recipes.s900001
+        assert(r.source=='link' and r.observer=='Alice')
+        ''')
+
+    def test_forwarded_link_uses_owner_and_user_switch_is_not_closed(self):
+        lua = client()
+        lua.execute('''
+        local g=GuildCraft
+        g:CaptureChat('|Htrade:2259:300:300:D4:AAAA|h[Alchemy]|h','Bob',nil,nil,nil,nil,nil,nil,nil,nil,nil,'0xB0')
+        clock=5; g:CaptureTick(clock); clock=6; g:CaptureTick(clock); clock=7; g:CaptureTick(clock)
+        assert(g.members.Dave and not g.members.Bob,'forwarder is not the crafter')
+        g:CaptureChat('|Htrade:2259:300:300:E5:AAAA|h[Alchemy]|h','Eve',nil,nil,nil,nil,nil,nil,nil,nil,nil,'0xE5')
+        clock=15; g:CaptureTick(clock); assert(g.importJob)
+        activeLink='trade:2259:300:300:D4:BBBB'; linkedOwner='Dave'; g.tradeOpen=true
+        clock=16; g:CaptureTick(clock)
+        assert(not g.importJob and closeCount==1 and g.tradeOpen,'a manually selected window must stay open')
+        assert(not g:ParseTradeLink('trade:2259:300:300:0:AAAA'))
+        assert(not g:ParseTradeLink('trade:2259:999:300:D4:AAAA'))
+        ''')
+
+    def test_independent_observers_converge_then_relay_to_third_client(self):
+        alice, bob, carol = client(scan=True), client('Bob', scan=True), client('Carol')
+        alice.execute('''
+        local g=GuildCraft; local p=g:Copy(g.character.professions['2259']); p.recipes.s2330=nil
+        g:PublishProfession('Dave','2259',p,'link',{observedAt=epoch})
+        ''')
+        bob.execute('''
+        local g=GuildCraft; local p=g:Copy(g.character.professions['2259']); p.recipes.s900001=nil
+        g:PublishProfession('Dave','2259',p,'link',{observedAt=epoch+10})
+        ''')
+        network({'Alice': alice, 'Bob': bob}, steps=260)
+        for lua in (alice, bob):
+            lua.execute("assert(GuildCraft:Count(GuildCraft.members.Dave.professions['2259'].recipes)==2)")
+        network({'Bob': bob, 'Carol': carol}, steps=360, start=260)
+        carol.execute('''
+        local p=GuildCraft.members.Dave.professions['2259']
+        assert(GuildCraft:Count(p.recipes)==2)
+        assert(p.recipes.s900001.observer=='Alice' and p.recipes.s2330.observer=='Bob')
+        ''')
+        packets = network({'Bob': bob, 'Carol': carol}, steps=180, start=620)
+        self.assertFalse(any(message.startswith(('D~', 'B~', 'W~')) for _, message in packets),
+                         'periodic manifests must not resend unchanged recipe collections')
+
+    def test_later_complete_view_and_relayed_reset_block_stale_recipes(self):
+        alice, bob = client(scan=True), client('Bob', scan=True)
+        alice.execute('''
+        local g=GuildCraft
+        g:PublishProfession('Dave','2259',g.character.professions['2259'],'link',{observedAt=epoch})
+        ''')
+        bob.execute('''
+        local g=GuildCraft; local p=g:Copy(g.character.professions['2259']); p.recipes.s900001=nil
+        g:PublishProfession('Dave','2259',p,'link',{observedAt=epoch+10,complete=true})
+        ''')
+        network({'Alice': alice, 'Bob': bob}, steps=260)
+        alice.execute("assert(GuildCraft:Count(GuildCraft.members.Dave.professions['2259'].recipes)==1)")
+        dave = client('Dave')
+        network({'Bob': bob, 'Dave': dave}, steps=260, start=260)
+        dave.execute("epoch=epoch+50; GuildCraft:ResetMine()")
+        network({'Bob': bob, 'Dave': dave}, steps=260, start=520)
+        relog(alice)
+        network({'Alice': alice, 'Bob': bob}, steps=260, start=780)
+        for lua in (alice, bob):
+            lua.execute("assert(not GuildCraft.members.Dave or not GuildCraft.members.Dave.professions['2259'])")
+
+    def test_export_api_returns_copies_valid_json_and_is_opt_in(self):
+        lua = client(scan=True)
+        data = json.loads(lua.eval('GuildCraftAPI.GetJSON()'))
+        self.assertEqual(data['schemaVersion'], 1)
+        self.assertEqual(data['guild'], 'Test Guild')
+        self.assertEqual(data['members'][0]['name'], 'Alice')
+        self.assertEqual(len(data['members'][0]['professions'][0]['recipes']), 2)
+        lua.execute('''
+        assert(not GuildCraftExportJSON)
+        local snapshot=GuildCraftAPI.GetSnapshot(); snapshot.members[1].professions[1].recipes[1].name='Changed'
+        assert(GuildCraft.character.professions['2259'].recipes.s2330.name=='Lesser Potion')
+        local count=0; local cb=function(event) count=count+1 end
+        GuildCraftAPI.RegisterListener(cb); GuildCraft:Changed(); GuildCraft:ExportTick(5); assert(count==1)
+        GuildCraftAPI.UnregisterListener(cb); GuildCraft:Changed(); GuildCraft:ExportTick(10); assert(count==1)
+        GuildCraftAPI.EnableExport(true); assert(GuildCraftExportJSON)
+        ''')
+        exported = json.loads(lua.globals().GuildCraftExportJSON)
+        self.assertEqual(exported['collector'], 'Alice')
+        lua.execute("guild='Other Guild'; GuildCraft:UpdateContext(); GuildCraft:UpdateExport(true)")
+        self.assertEqual(json.loads(lua.globals().GuildCraftExportJSON)['guild'], 'Other Guild')
+
+    def test_partial_after_complete_keeps_old_recipe_dates(self):
+        alice, bob = client(scan=True), client('Bob', scan=True)
+        alice.execute('''
+        local g=GuildCraft; local old=g:Copy(g.character.professions['2259'])
+        old.recipes.s2330=nil
+        g:PublishProfession('Dave','2259',old,'link',{observedAt=epoch,complete=true})
+        local added=g:Copy(g.character.professions['2259']); added.recipes.s900001=nil
+        g:PublishProfession('Dave','2259',added,'link',{observedAt=epoch+30})
+        ''')
+        bob.execute('''
+        local g=GuildCraft; local current=g:Copy(g.character.professions['2259'])
+        current.recipes.s900001=nil
+        g:PublishProfession('Dave','2259',current,'link',{observedAt=epoch+20,complete=true})
+        ''')
+        network({'Alice': alice, 'Bob': bob}, steps=260)
+        for lua in (alice, bob):
+            lua.execute('''
+            local p=GuildCraft.members.Dave.professions['2259']
+            assert(not p.recipes.s900001,'an old recipe must not be made newer by a partial scan')
+            assert(p.recipes.s2330 and p.recipes.s2330.observedAt==epoch+30)
+            ''')
+
+    def test_migration_of_previous_saved_directory(self):
+        lua = client(before_login='''
+        local p={name='Alchemy',rank=300,maxRank=300,scanned=epoch-100,icon='icon',recipes={
+          s2330={name='Old potion',icon='icon',category='Potions',spellID=2330,itemID=118,
+          minMade=1,maxMade=1,description='',reagents={}}}}
+        GuildCraftDB={version=1,characters={},guilds={}}
+        GuildCraftDB.guilds['Epoch'..string.char(31)..'Test Guild']={members={Dave={professions={['2259']=p}}}}
+        ''')
+        lua.execute('''
+        local g=GuildCraft; assert(g.members.Dave.professions['2259'].recipes.s2330.name=='Old potion')
+        assert(g.members.Dave.professions['2259'].recipes.s2330.source=='legacy')
+        assert(g.store.members==nil and g.store.modelVersion==2)
+        assert(g:LinkID('trade:2259:300:300:D4:AAAA')==g:LinkID('trade:2259:300:300:0x00000000000000d4:AAAA'))
+        ''')
+        relog(lua)
+        lua.execute("assert(GuildCraft:Count(GuildCraft.records)==1 and GuildCraft.members.Dave)")
+
+    def test_old_queued_link_cannot_erase_a_newer_observation(self):
+        lua = client(scan=True)
+        lua.execute('''
+        local g=GuildCraft; local p=g:Copy(g.character.professions['2259'])
+        g:PublishProfession('Dave','2259',p,'link',{observedAt=epoch+30})
+        local earlier=g:Copy(p); earlier.recipes.s900001=nil
+        g:PublishProfession('Dave','2259',earlier,'link',{observedAt=epoch,complete=true})
+        assert(g:Count(g.members.Dave.professions['2259'].recipes)==2)
+        assert(g.members.Dave.professions['2259'].recipes.s900001.observedAt==epoch+30)
+        local newest=g:Copy(p); newest.recipes.s900001=nil
+        g:PublishProfession('Dave','2259',newest,'link',{observedAt=epoch+50,complete=true})
+        g:PublishProfession('Dave','2259',p,'link',{observedAt=epoch+10})
+        assert(not g.members.Dave.professions['2259'].recipes.s900001)
+        ''')
+
+
+if __name__ == '__main__':
+    unittest.main(verbosity=2)
