@@ -2,7 +2,7 @@
 
 A guild profession directory for **World of Warcraft 3.3.5 / Epoch Reborn**. Browse professions, recipes, items, materials and the guild members who can craft them in a classic WoW interface.
 
-**[Download the latest release](https://github.com/Genz-2/GuildCraft/releases/latest)** ? [Report a problem](https://github.com/Genz-2/GuildCraft/issues) ? [Changelog](CHANGELOG.md)
+**[Download GuildCraft](https://github.com/Genz-2/GuildCraft/releases/latest)** | [Report a problem](https://github.com/Genz-2/GuildCraft/issues) | [Changelog](CHANGELOG.md)
 
 - Capture profession links posted in guild chat, including links from players without this addon.
 - Read queued links automatically and share observations with other online GuildCraft users.
@@ -42,7 +42,7 @@ Then use `/reload` in game. The public HTTPS clone does not require a GitHub acc
 
 ## Compatibility
 
-Interface **30300**, using the original 3.3.5 profession APIs. Version **0.5.2** exchanges observations with collectors running 0.3.0 or newer; updating all collectors is recommended. It fixes linked-profession reading when the client returns an invalid generated link, including on characters without professions. The original clicked link and the game's reported crafter are used instead.
+For **WoW 3.3.5 / Epoch Reborn**, Interface **30300**. Version **0.5.3** exchanges observations with collectors running 0.3.0 or newer. Keep all collectors updated to use the current features. Your character can read guild members' profession links and receive shared recipes without having any professions of its own.
 
 A character in a different guild starts with that guild's own collection. Data is collected from visible professions, guild-chat links and other online collectors; it is not copied from another guild.
 
@@ -129,16 +129,6 @@ A separate local program can read that saved JSON and publish it to Discord usin
 
 After unlearning a profession, expand the Skills categories so the addon can verify the removal, or use `/gc resetmine` and reopen current professions.
 
-## Validation and live check
+## Support
 
-Tests run the addon under **Lua 5.1** with mocked WoW APIs. Install the test-only Python dependency `lupa`, then run `python tests/test_guildcraft.py`. The export converter tests use Python's standard library: `python tests/test_export_reader.py`.
-
-The actual Epoch client still needs a live check, especially automatic link opening and custom profession links:
-
-1. Reload and find the minimap book (also check your button drawer). Left-click to open the directory, select a profession and check sidebar text and the aligned toolbar. Right-click the book or click **?**, visit all four guide pages and scroll to the final command.
-2. A guildie without GuildCraft posts their real profession link in guild chat. Close your own profession window and leave combat. Verify their recipes appear under their name, with the **Link** source.
-3. Have two collectors gather different observations, log out, and later log in together. Check both collections appear on both installations. Check a third collector can receive them later.
-4. Confirm an Epoch-specific recipe's item and reagents against the game's profession window.
-5. Enable export, reload, run the converter, and check its guild and recipe counts.
-
-Implementation references: [3.3.5 hyperlink handling](https://github.com/wowgaming/3.3.5-interface-files/blob/main/ItemRef.lua), [linked profession owner API](https://warcraft.wiki.gg/wiki/API:IsTradeSkillLinked), [profession-link API](https://warcraft.wiki.gg/wiki/API:GetTradeSkillListLink), and [3.3.5 SavedVariables lifecycle](https://github.com/NeticSoul/wow-335a-addon-wiki/blob/main/concepts/saved-variables.md).
+Open the **?** guide in game for features and commands. To report a problem, [open an issue](https://github.com/Genz-2/GuildCraft/issues) with your `/gc status` output and a short description of what happened.

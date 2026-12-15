@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.3
+
+- Clarify installation instructions and user documentation.
+- Update the release description and packaged guide.
+
 ## 0.5.2
 
 - Scan guild professions on characters without their own professions, even when the client's generated profession link is invalid or missing.
