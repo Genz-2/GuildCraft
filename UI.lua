@@ -45,8 +45,9 @@ end
 local function Hint(frame, title, text)
     frame:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:ClearLines()
         GameTooltip:AddLine(title, 1, 0.82, 0)
-        GameTooltip:AddLine(text, 0.9, 0.9, 0.9, true)
+        GameTooltip:AddLine(type(text) == "function" and text() or text, 0.9, 0.9, 0.9, true)
         GameTooltip:Show()
     end)
     frame:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -120,7 +121,7 @@ local HELP_PAGES = {
         {"3. Browse the guild", "Choose a profession on Summary or in the left menu, then select a recipe. The right panel shows its item, materials and recorded crafters. Collections are exchanged automatically with online GuildCraft users, at login, after new data and during periodic checks."},
     }},
     { title = "Browsing", sections = {
-        {"Find a recipe or crafter", "Search by recipe, category or crafter. Hide offline keeps recipes with an online crafter; Show my recipes keeps your recorded recipes. Cat: on/off toggles categories. The sort button cycles Name A-Z, Skill low and Skill high. The default is categories with highest required skill first; your later choices are saved. Click a heading to collapse it. Unknown skill requirements appear last."},
+        {"Find a recipe or crafter", "Search by recipe, category or crafter. Hide offline keeps recipes with an online crafter; Show my recipes keeps your recorded recipes. Cat toggles categories. The sort button cycles A-Z and two Skill modes; hover to see the current direction. The default is categories with highest required skill first; your later choices are saved. Click a heading to collapse it. Unknown skill requirements appear last."},
         {"Items and materials", "Hover an item or reagent for its tooltip; click to inspect it. Shift-click inserts a link into an open chat edit box. View recipe opens the recipe link. Material counts compare requirements with YOUR bags."},
         {"Who can make it?", "The crafter list shows recorded recipe knowledge. Click a crafter to prepare a whisper, which you send yourself. Hover for the source and observation date. Online status comes from the guild roster; Cached means current status is unavailable."},
         {"Read the dates", "Self scan means the crafter scanned their own profession; Link means it was read from a profession link; Cache means older imported data. Recipe knowledge does not verify materials, cooldowns or availability. Known marks recipes recorded for your character."},
@@ -371,15 +372,20 @@ function GC:BuildUI()
     SingleLine(window.professionTitle, 18)
     window.recipeCount = Label(window.recipePanel, "", 10, 54, -33, 276, C.muted)
     window.collectionNote = SingleLine(Label(window.recipePanel, "", 9, 13, -56, 168, C.muted), 12)
-    window.groupButton = Button(window.recipePanel, "Cat: on", 64, 21, function()
+    window.groupButton = Button(window.recipePanel, "Cat", 64, 21, function()
         GC.db.groupRecipes = GC.db.groupRecipes == false
         GC.recipeOffset = 0; GC:RefreshUI()
     end)
     window.groupButton:SetPoint("TOPRIGHT", -94, -49)
-    Hint(window.groupButton, "Recipe categories", "Cat: on groups recipes under category headings. Cat: off shows a flat list. Click a heading to collapse or expand it. Your choice is saved.")
-    window.sortButton = Button(window.recipePanel, "Skill high", 80, 21, function() GC:CycleRecipeSort() end)
+    Hint(window.groupButton, "Recipe categories", function()
+        return (GC.db.groupRecipes == false and "Categories: off. " or "Categories: on. ") .. "Click to switch between category headings and a flat list. Click a heading to collapse or expand it. Your choice is saved."
+    end)
+    window.sortButton = Button(window.recipePanel, "Skill", 80, 21, function() GC:CycleRecipeSort() end)
     window.sortButton:SetPoint("TOPRIGHT", -8, -49)
-    Hint(window.sortButton, "Sort recipes", "Click to cycle: Name A-Z, Skill low (lowest required skill first), Skill high (highest first). Sorting applies within categories; turn categories off to sort the whole list. Unknown requirements are placed last. Your choice is saved.")
+    Hint(window.sortButton, "Sort recipes", function()
+        local order = ({ name = "name A-Z", skillAsc = "lowest required skill first", skillDesc = "highest required skill first" })[GC.db.recipeSort or "skillDesc"] or "highest required skill first"
+        return "Current: " .. order .. ". Click to cycle A-Z, Skill ascending and Skill descending. Sorting applies within categories; turn categories off to sort the whole list. Unknown requirements are placed last. Your choice is saved."
+    end)
     window.recipePanel:EnableMouseWheel(true)
     window.recipePanel:SetScript("OnMouseWheel", function(_, delta) GC:ScrollRecipes(-delta * 3) end)
     for i = 1, 16 do
@@ -547,8 +553,11 @@ function GC:RefreshUI()
     w.mine:SetBackdropBorderColor(unpack(self.mineOnly and C.accent or C.edge))
     w.online.text:SetTextColor(unpack(self.onlineOnly and C.accent or {0.9, 0.93, 0.96}))
     w.mine.text:SetTextColor(unpack(self.mineOnly and C.accent or {0.9, 0.93, 0.96}))
-    w.groupButton.text:SetText(self.db.groupRecipes == false and "Cat: off" or "Cat: on")
-    w.sortButton.text:SetText(({ name = "Name A-Z", skillAsc = "Skill low", skillDesc = "Skill high" })[self.db.recipeSort or "skillDesc"] or "Skill high")
+    w.groupButton.text:SetText("Cat")
+    w.sortButton.text:SetText(self.db.recipeSort == "name" and "A-Z" or "Skill")
+    for _, button in ipairs({ w.groupButton, w.sortButton }) do
+        if GameTooltip:IsShown() and GameTooltip:IsOwned(button) then button:GetScript("OnEnter")(button) end
+    end
     w.automationStatus:SetText(self.db.autoLinks == false and "Automatic sharing / Link reading paused" or "Automatic sharing and link reading")
     local professions, list = self:GetCatalogue(self.selectedProf, self.query, self.onlineOnly, self.mineOnly)
     local profList = {}

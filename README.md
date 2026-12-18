@@ -4,7 +4,7 @@ A guild profession directory for **World of Warcraft 3.3.5 / Epoch Reborn**. Bro
 
 **[Download GuildCraft](https://github.com/Genz-2/GuildCraft/releases/latest)** | [Report a problem](https://github.com/Genz-2/GuildCraft/issues) | [Changelog](CHANGELOG.md)
 
-This branch contains **0.6.0-test.2**, a separate development build. [Download this build](https://github.com/Genz-2/GuildCraft/releases/tag/v0.6.0-test.2). The live download link above continues to point to the current live release.
+This branch contains **0.6.0-test.3**, a separate development build. [Download this build](https://github.com/Genz-2/GuildCraft/releases/tag/v0.6.0-test.3). The live download link above continues to point to the current live release.
 
 - Capture profession links posted in guild chat, including links from players without this addon.
 - Read queued links automatically and share observations with other online GuildCraft users.
@@ -44,7 +44,7 @@ Then use `/reload` in game. The public HTTPS clone does not require a GitHub acc
 
 ## Compatibility
 
-For **WoW 3.3.5 / Epoch Reborn**, Interface **30300**. Version **0.6.0-test.2** keeps the existing recipe protocol and exchanges recipes in both directions with **0.5.3**. It also retains the 0.3.x/0.4.x observation format. Your character can read guild members' profession links and receive shared recipes without having any professions of its own.
+For **WoW 3.3.5 / Epoch Reborn**, Interface **30300**. Version **0.6.0-test.3** keeps the existing recipe protocol and exchanges recipes in both directions with **0.5.3**. It also retains the 0.3.x/0.4.x observation format. Your character can read guild members' profession links and receive shared recipes without having any professions of its own.
 
 A character in a different guild starts with that guild's own collection. Data is collected from visible professions, guild-chat links and other online collectors; it is not copied from another guild.
 
@@ -80,9 +80,9 @@ Older releases could delete departed members' local observations. This update pr
 - **Known** means your current character has recorded the recipe. Counts refer to recipes shared by the guild, not all recipes in the game.
 - Material counts compare requirements with **your bags**, not the crafter's inventory.
 - Search by recipe, category or crafter. **Hide offline** and **Show my recipes** narrow the selected profession. A highlighted button means its filter is active.
-- **Cat: on/off** switches between category headings and a flat recipe list. Click a heading to collapse or expand it.
-- The adjacent sort button cycles **Name A-Z**, **Skill low** (lowest required skill first) and **Skill high** (highest first). Sorting applies within each category; switch to a flat list for a single sorted list. Unknown skill requirements appear last. [Skill data](docs/RECIPE_SKILLS.md).
-- The first launch of 0.6.0-test.2 sets **Cat: on** and **Skill high** once, including existing installations. Your later category and sorting choices are saved across logins.
+- **Cat** switches between category headings and a flat recipe list. Hover to see whether categories are on or off. Click a heading to collapse or expand it.
+- The adjacent button cycles **A-Z**, **Skill** (lowest required skill first) and **Skill** (highest first), keeping the same size in all three modes. Hover to see the current direction. Sorting applies within each category; switch to a flat list for a single sorted list. Unknown skill requirements appear last. [Skill data](docs/RECIPE_SKILLS.md).
+- Starting with 0.6.0-test.2, categories and highest required skill first are applied as defaults once, including existing installations. Your later category and sorting choices are saved across logins and retained by subsequent updates.
 - Recipe tooltips follow the row under your mouse when you scroll, sort, filter or collapse categories.
 - The crafter list shows **Self scan**, **Link** or **Cache** and a date. Hover a crafter to see who recorded the observation. Click to prepare a whisper; you send it yourself.
 - **Online** and **Offline** use the guild roster. **Cached** means current roster status is unavailable.

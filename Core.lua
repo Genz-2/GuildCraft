@@ -1,4 +1,4 @@
-GuildCraft = { version = "0.6.0-test.2", prefix = "GuildCraft2", roster = {}, peers = {} }
+GuildCraft = { version = "0.6.0-test.3", prefix = "GuildCraft2", roster = {}, peers = {} }
 local GC = GuildCraft
 local UNKNOWN_ICON = "Interface\\Icons\\INV_Misc_QuestionMark"
 GC.unknownIcon = UNKNOWN_ICON

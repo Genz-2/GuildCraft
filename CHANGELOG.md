@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.0-test.3
+
+- Shorten the category button to Cat and sorting labels to A-Z and Skill for both skill directions.
+- Keep the sort button at the same size in every mode; show the current category setting and sort direction on hover.
+- Retain saved browsing choices and the existing defaults.
+
 ## 0.6.0-test.2
 
 - Label the browsing controls Cat: on/off, Name A-Z, Skill low and Skill high.
