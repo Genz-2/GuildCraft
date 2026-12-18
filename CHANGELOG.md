@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.0-test.4
+
+- Replace the browsing buttons with a tiny sliders icon and a checkbox popup: Categories, A-Z / Skill, Asc / Desc.
+- Support both alphabetical directions as well as both required-skill directions.
+- Apply Categories + Skill + Desc once on installation, then remember subsequent choices.
+- Add `/gc updatepreview` to demonstrate the update label, release tooltip and local chat notice without saving or sharing a fake release.
+
 ## 0.6.0-test.3
 
 - Shorten the category button to Cat and sorting labels to A-Z and Skill for both skill directions.

@@ -109,6 +109,7 @@ end
 
 function GC:SelectProfession(key)
     self.showSummary, self.selectedProf, self.selectedRecipe, self.recipeOffset = false, key, nil, 0
+    if self.window.recipeOptions then self.window.recipeOptions:Hide() end
     self.window.detailScroll:SetVerticalScroll(0)
     self:RefreshUI()
 end
@@ -121,11 +122,11 @@ local HELP_PAGES = {
         {"3. Browse the guild", "Choose a profession on Summary or in the left menu, then select a recipe. The right panel shows its item, materials and recorded crafters. Collections are exchanged automatically with online GuildCraft users, at login, after new data and during periodic checks."},
     }},
     { title = "Browsing", sections = {
-        {"Find a recipe or crafter", "Search by recipe, category or crafter. Hide offline keeps recipes with an online crafter; Show my recipes keeps your recorded recipes. Cat toggles categories. The sort button cycles A-Z and two Skill modes; hover to see the current direction. The default is categories with highest required skill first; your later choices are saved. Click a heading to collapse it. Unknown skill requirements appear last."},
+        {"Find a recipe or crafter", "Search by recipe, category or crafter. Hide offline keeps recipes with an online crafter; Show my recipes keeps your recorded recipes. The small sliders icon opens recipe options: Categories, A-Z or Skill, and Asc or Desc. The default is Categories with Skill and Desc (highest first); later choices are saved. Click a category heading to collapse it. Unknown skill requirements appear last."},
         {"Items and materials", "Hover an item or reagent for its tooltip; click to inspect it. Shift-click inserts a link into an open chat edit box. View recipe opens the recipe link. Material counts compare requirements with YOUR bags."},
         {"Who can make it?", "The crafter list shows recorded recipe knowledge. Click a crafter to prepare a whisper, which you send yourself. Hover for the source and observation date. Online status comes from the guild roster; Cached means current status is unavailable."},
         {"Read the dates", "Self scan means the crafter scanned their own profession; Link means it was read from a profession link; Cache means older imported data. Recipe knowledge does not verify materials, cooldowns or availability. Known marks recipes recorded for your character."},
-        {"Versions and updates", "Your version is at the bottom right. Hover for release information; click to select the download link and press Ctrl+C. A newer live release learned from another guild collector adds Update available and one chat reminder per version per login. Test builds share recipes but do not advertise updates or show update reminders. /gc update opens the download link too."},
+        {"Versions and updates", "Your version is at the bottom right. Hover for release information; click to select the download link and press Ctrl+C. A newer live release learned from another guild collector adds Update available and one chat reminder per version per login. Test builds share recipes but do not advertise updates. /gc updatepreview shows a local example of the notice; repeat it or use /gc updatepreview off to stop. The example is not saved or sent to other players. /gc update opens the download link."},
     }},
     { title = "Sharing & links", sections = {
         {"Guildies do not all need the addon", "A guildie can link their profession in guild chat. GuildCraft saves links it sees while you are online. Ordinary item links do not prove that the sender knows a recipe. Messages missed by every collector cannot be recovered."},
@@ -248,6 +249,56 @@ local function ClickLink(link)
     elseif SetItemRef then SetItemRef(link:match("|H(.-)|h") or link, link, "LeftButton") end
 end
 
+function GC:BuildRecipeOptions()
+    local w = self.window
+    local popup = CreateFrame("Frame", "GuildCraftRecipeOptions", w.recipePanel)
+    w.recipeOptions = popup
+    popup:SetSize(190, 110)
+    popup:SetPoint("TOPRIGHT", w.optionsButton, "BOTTOMRIGHT", 0, -4)
+    popup:SetFrameLevel(w.recipePanel:GetFrameLevel() + 20)
+    popup:SetClampedToScreen(true); popup:EnableMouse(true)
+    Box(popup, {0.06, 0.055, 0.045, 1})
+    local function Choice(text, x, y, width, click)
+        local row = CreateFrame("Button", nil, popup)
+        row:SetSize(width, 24); row:SetPoint("TOPLEFT", x, y)
+        row.check = CreateFrame("CheckButton", nil, row, "UICheckButtonTemplate")
+        row.check:SetSize(22, 22); row.check:SetPoint("LEFT", 0, 0); row.check:EnableMouse(false)
+        row.label = SingleLine(Label(row, text, 11, 26, -6, width - 26, C.accent), 14)
+        row:SetScript("OnClick", click)
+        return row
+    end
+    popup.categories = Choice("Categories", 12, -10, 145, function()
+        GC.db.groupRecipes = GC.db.groupRecipes == false
+        GC.recipeOffset = 0; GC:RefreshUI()
+    end)
+    popup.name = Choice("A-Z", 12, -42, 78, function() GC:SetRecipeSort("name") end)
+    popup.skill = Choice("Skill", 100, -42, 78, function() GC:SetRecipeSort("skill") end)
+    popup.asc = Choice("Asc", 12, -72, 78, function() GC:SetRecipeSort(nil, "asc") end)
+    popup.desc = Choice("Desc", 100, -72, 78, function() GC:SetRecipeSort(nil, "desc") end)
+    local divider = popup:CreateTexture(nil, "ARTWORK")
+    divider:SetTexture(0.65, 0.59, 0.48, 0.4); divider:SetSize(166, 1); divider:SetPoint("TOPLEFT", 12, -38)
+    local close = CreateFrame("Button", nil, popup, "UIPanelCloseButton")
+    close:SetSize(20, 20); close:SetPoint("TOPRIGHT", -3, -3)
+    close:SetScript("OnClick", function() popup:Hide() end)
+    popup:SetScript("OnUpdate", function(self)
+        if (IsMouseButtonDown("LeftButton") or IsMouseButtonDown("RightButton"))
+            and not MouseIsOver(self) and not MouseIsOver(w.optionsButton) then self:Hide() end
+    end)
+    w.recipePanel:SetScript("OnHide", function() popup:Hide() end)
+    UISpecialFrames[#UISpecialFrames + 1] = "GuildCraftRecipeOptions"
+    popup:Hide()
+    self:RefreshRecipeOptions()
+end
+
+function GC:RefreshRecipeOptions()
+    local popup = self.window and self.window.recipeOptions
+    if not popup then return end
+    local field, direction = self:RecipeSortSettings()
+    popup.categories.check:SetChecked(self.db.groupRecipes ~= false)
+    popup.name.check:SetChecked(field == "name"); popup.skill.check:SetChecked(field == "skill")
+    popup.asc.check:SetChecked(direction == "asc"); popup.desc.check:SetChecked(direction == "desc")
+end
+
 function GC:BuildUI()
     local window = CreateFrame("Frame", "GuildCraftWindow", UIParent)
     self.window = window
@@ -263,7 +314,10 @@ function GC:BuildUI()
     window:SetScript("OnDragStart", function(self) self:StartMoving() end)
     window:SetScript("OnDragStop", function(self) self:StopMovingOrSizing() end)
     window:SetScript("OnShow", function() GC:RefreshUI(); if GuildRoster then GuildRoster() end end)
-    window:SetScript("OnHide", function() GC.hoverRecipeRow = nil; GameTooltip:Hide() end)
+    window:SetScript("OnHide", function()
+        GC.hoverRecipeRow = nil; GameTooltip:Hide()
+        if window.recipeOptions then window.recipeOptions:Hide() end
+    end)
     window:SetBackdrop({ bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background",
         edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Border", tile = true, tileSize = 32, edgeSize = 32,
         insets = { left = 11, right = 12, top = 12, bottom = 11 } })
@@ -371,21 +425,21 @@ function GC:BuildUI()
     window.professionTitle = Label(window.recipePanel, "", 14, 54, -11, 276, C.accent)
     SingleLine(window.professionTitle, 18)
     window.recipeCount = Label(window.recipePanel, "", 10, 54, -33, 276, C.muted)
-    window.collectionNote = SingleLine(Label(window.recipePanel, "", 9, 13, -56, 168, C.muted), 12)
-    window.groupButton = Button(window.recipePanel, "Cat", 64, 21, function()
-        GC.db.groupRecipes = GC.db.groupRecipes == false
-        GC.recipeOffset = 0; GC:RefreshUI()
+    window.collectionNote = SingleLine(Label(window.recipePanel, "", 9, 13, -56, 292, C.muted), 12)
+    window.optionsButton = Button(window.recipePanel, "", 22, 21, function()
+        local popup = window.recipeOptions
+        GameTooltip:Hide()
+        if popup:IsShown() then popup:Hide() else GC:RefreshRecipeOptions(); popup:Show() end
     end)
-    window.groupButton:SetPoint("TOPRIGHT", -94, -49)
-    Hint(window.groupButton, "Recipe categories", function()
-        return (GC.db.groupRecipes == false and "Categories: off. " or "Categories: on. ") .. "Click to switch between category headings and a flat list. Click a heading to collapse or expand it. Your choice is saved."
-    end)
-    window.sortButton = Button(window.recipePanel, "Skill", 80, 21, function() GC:CycleRecipeSort() end)
-    window.sortButton:SetPoint("TOPRIGHT", -8, -49)
-    Hint(window.sortButton, "Sort recipes", function()
-        local order = ({ name = "name A-Z", skillAsc = "lowest required skill first", skillDesc = "highest required skill first" })[GC.db.recipeSort or "skillDesc"] or "highest required skill first"
-        return "Current: " .. order .. ". Click to cycle A-Z, Skill ascending and Skill descending. Sorting applies within categories; turn categories off to sort the whole list. Unknown requirements are placed last. Your choice is saved."
-    end)
+    window.optionsButton:SetPoint("TOPRIGHT", -8, -49)
+    for i, knobX in ipairs({7, 12, 9}) do
+        local line = window.optionsButton:CreateTexture(nil, "ARTWORK")
+        line:SetTexture(1, 0.82, 0, 1); line:SetSize(14, 1); line:SetPoint("TOPLEFT", 4, -i * 5)
+        local knob = window.optionsButton:CreateTexture(nil, "OVERLAY")
+        knob:SetTexture(1, 0.82, 0, 1); knob:SetSize(3, 3); knob:SetPoint("TOPLEFT", knobX, 1 - i * 5)
+    end
+    Hint(window.optionsButton, "Recipe options", "Choose Categories, A-Z or Skill, and Asc or Desc. Your choices are saved.")
+    self:BuildRecipeOptions()
     window.recipePanel:EnableMouseWheel(true)
     window.recipePanel:SetScript("OnMouseWheel", function(_, delta) GC:ScrollRecipes(-delta * 3) end)
     for i = 1, 16 do
@@ -553,11 +607,8 @@ function GC:RefreshUI()
     w.mine:SetBackdropBorderColor(unpack(self.mineOnly and C.accent or C.edge))
     w.online.text:SetTextColor(unpack(self.onlineOnly and C.accent or {0.9, 0.93, 0.96}))
     w.mine.text:SetTextColor(unpack(self.mineOnly and C.accent or {0.9, 0.93, 0.96}))
-    w.groupButton.text:SetText("Cat")
-    w.sortButton.text:SetText(self.db.recipeSort == "name" and "A-Z" or "Skill")
-    for _, button in ipairs({ w.groupButton, w.sortButton }) do
-        if GameTooltip:IsShown() and GameTooltip:IsOwned(button) then button:GetScript("OnEnter")(button) end
-    end
+    self:RefreshRecipeOptions()
+    if self.showSummary then w.recipeOptions:Hide() end
     w.automationStatus:SetText(self.db.autoLinks == false and "Automatic sharing / Link reading paused" or "Automatic sharing and link reading")
     local professions, list = self:GetCatalogue(self.selectedProf, self.query, self.onlineOnly, self.mineOnly)
     local profList = {}
@@ -758,7 +809,7 @@ function GC:RefreshStatus()
         state = pending .. " unread links. " .. (reason or "Reading automatically. You can keep GuildCraft open.")
     elseif not self.guildName then state = "Personal collection. Join a guild to share professions." end
     self.window.status:SetText(state)
-    local update = self:AvailableUpdate()
+    local update = self:DisplayUpdate()
     self.window.versionButton.text:SetText("v" .. self.version .. (update and "  |  Update available" or (self:IsTestBuild() and "  |  Test" or "")))
     self.window.versionButton.text:SetTextColor(unpack(update and C.accent or C.muted))
     if GameTooltip:IsOwned(self.window.versionButton) and GameTooltip:IsShown() then
@@ -800,10 +851,11 @@ function GC:ShowVersionTooltip(button)
     GameTooltip:SetOwner(button, "ANCHOR_TOP")
     GameTooltip:ClearLines()
     GameTooltip:AddLine("GuildCraft " .. self.version .. (self:IsTestBuild() and " (Test)" or " (Live)"), 1, 0.82, 0)
-    local update = self:AvailableUpdate()
+    local update = self:DisplayUpdate()
     if update then
         GameTooltip:AddLine("Update available: " .. update.version, 1, 0.82, 0)
         GameTooltip:AddLine(update.notes, 0.9, 0.9, 0.9, true)
+        if self.updatePreview then GameTooltip:AddLine("Local preview only. /gc updatepreview off closes it.", 0.7, 0.8, 0.8, true) end
     elseif self:IsTestBuild() then
         GameTooltip:AddLine("This build does not advertise an update to guild members.", 0.8, 0.8, 0.8, true)
         GameTooltip:AddLine(self.releaseNotes, 0.9, 0.9, 0.9, true)

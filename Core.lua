@@ -1,4 +1,4 @@
-GuildCraft = { version = "0.6.0-test.3", prefix = "GuildCraft2", roster = {}, peers = {} }
+GuildCraft = { version = "0.6.0-test.4", prefix = "GuildCraft2", roster = {}, peers = {} }
 local GC = GuildCraft
 local UNKNOWN_ICON = "Interface\\Icons\\INV_Misc_QuestionMark"
 GC.unknownIcon = UNKNOWN_ICON
@@ -225,9 +225,9 @@ function GC:Initialize()
         self.db.autoLinks, self.db.automationVersion = true, 1
     end
     -- Apply the new browsing defaults once, then retain the user's later choices.
-    if not self.db.browseDefaultsVersion then
+    if (tonumber(self.db.browseDefaultsVersion) or 0) < 2 then
         self.db.groupRecipes, self.db.recipeSort = true, "skillDesc"
-        self.db.browseDefaultsVersion = 1
+        self.db.browseDefaultsVersion = 2
     end
     self.db.characters, self.db.guilds = self.db.characters or {}, self.db.guilds or {}
     self.player, self.realm = UnitName("player"), GetRealmName()
@@ -298,6 +298,8 @@ SlashCmdList.GUILDCRAFT = function(message)
     elseif message == "verify" then GC:VerifyGuildMembers()
     elseif message == "status" then GC:PrintCaptureStatus()
     elseif message == "update" or message == "version" then GC:ShowUpdateLink()
+    elseif message == "updatepreview" then GC:PreviewUpdate(not GC.updatePreview)
+    elseif message == "updatepreview off" then GC:PreviewUpdate(false)
     elseif message == "help" or message == "?" then GC:ShowHelp()
     elseif message == "scan" then GC:Scan(true)
     elseif message == "import" then GC:ImportNextLink(true)

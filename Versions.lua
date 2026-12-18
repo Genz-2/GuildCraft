@@ -1,6 +1,6 @@
 local GC = GuildCraft
 GC.updateURL = "https://github.com/Genz-2/GuildCraft/releases/latest"
-GC.releaseNotes = "Short Cat, A-Z and Skill labels; fixed sort-button size; hover shows the current category setting and sort direction."
+GC.releaseNotes = "Compact recipe-options popup with categories, name/skill and ascending/descending choices; local update preview."
 
 local function Stable(value)
     if type(value) ~= "string" or #value > 24 then return end
@@ -35,6 +35,24 @@ function GC:AvailableUpdate()
     if self:IsTestBuild() then return end
     local release = self.db and self.db.latestRelease
     if self:ValidRelease(release) and Stable(release.version) > Stable(self.version) then return release end
+end
+
+function GC:DisplayUpdate()
+    return self.updatePreview or self:AvailableUpdate()
+end
+
+function GC:PreviewUpdate(enabled)
+    -- UI-only example: never saved in the release cache or sent to other players.
+    if enabled then
+        self.updatePreview = { version = "0.6.1", notes = "Example: improved recipe browsing and sorting options." }
+        if not self.window then self:BuildUI() end
+        self.window:Show()
+        self:Print("[Preview] Update available: 0.6.1. Hover the version at the bottom right for changes; click to copy the download link. /gc updatepreview off ends this local example.")
+    else
+        self.updatePreview = nil
+        self:Print("Update preview closed.")
+    end
+    if self.window then self:RefreshStatus() end
 end
 
 function GC:AnnounceVersion()

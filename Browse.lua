@@ -1,15 +1,21 @@
 local GC = GuildCraft
-local modes = { "name", "skillAsc", "skillDesc" }
 
 function GC:RecipeSkill(recipe)
     return self.recipeSkills and self.recipeSkills[recipe.spellID]
 end
 
-function GC:CycleRecipeSort()
-    local current = self.db.recipeSort or "skillDesc"
-    for i, mode in ipairs(modes) do
-        if current == mode then self.db.recipeSort = modes[i % #modes + 1]; break end
-    end
+function GC:RecipeSortSettings()
+    local mode = self.db.recipeSort or "skillDesc"
+    local field = (mode == "name" or mode == "nameDesc") and "name" or "skill"
+    return field, (mode == "name" or mode == "skillAsc") and "asc" or "desc"
+end
+
+function GC:SetRecipeSort(field, direction)
+    local currentField, currentDirection = self:RecipeSortSettings()
+    field, direction = field or currentField, direction or currentDirection
+    if (field ~= "name" and field ~= "skill") or (direction ~= "asc" and direction ~= "desc") then return end
+    if field == "name" then self.db.recipeSort = direction == "asc" and "name" or "nameDesc"
+    else self.db.recipeSort = direction == "asc" and "skillAsc" or "skillDesc" end
     self.recipeOffset = 0
     self:RefreshUI()
 end
@@ -38,7 +44,10 @@ function GC:RecipeDisplayList(list)
             end
         end
         local left, right = a.recipe.name:lower(), b.recipe.name:lower()
-        if left ~= right then return left < right end
+        if left ~= right then
+            if mode == "nameDesc" then return left > right end
+            return left < right
+        end
         return a.key < b.key
     end)
     if not grouped then return sorted end

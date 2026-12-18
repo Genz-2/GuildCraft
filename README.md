@@ -4,7 +4,7 @@ A guild profession directory for **World of Warcraft 3.3.5 / Epoch Reborn**. Bro
 
 **[Download GuildCraft](https://github.com/Genz-2/GuildCraft/releases/latest)** | [Report a problem](https://github.com/Genz-2/GuildCraft/issues) | [Changelog](CHANGELOG.md)
 
-This branch contains **0.6.0-test.3**, a separate development build. [Download this build](https://github.com/Genz-2/GuildCraft/releases/tag/v0.6.0-test.3). The live download link above continues to point to the current live release.
+This branch contains **0.6.0-test.4**, a separate development build. [Download this build](https://github.com/Genz-2/GuildCraft/releases/tag/v0.6.0-test.4). The live download link above continues to point to the current live release.
 
 - Capture profession links posted in guild chat, including links from players without this addon.
 - Read queued links automatically and share observations with other online GuildCraft users.
@@ -44,7 +44,7 @@ Then use `/reload` in game. The public HTTPS clone does not require a GitHub acc
 
 ## Compatibility
 
-For **WoW 3.3.5 / Epoch Reborn**, Interface **30300**. Version **0.6.0-test.3** keeps the existing recipe protocol and exchanges recipes in both directions with **0.5.3**. It also retains the 0.3.x/0.4.x observation format. Your character can read guild members' profession links and receive shared recipes without having any professions of its own.
+For **WoW 3.3.5 / Epoch Reborn**, Interface **30300**. Version **0.6.0-test.4** keeps the existing recipe protocol and exchanges recipes in both directions with **0.5.3**. It also retains the 0.3.x/0.4.x observation format. Your character can read guild members' profession links and receive shared recipes without having any professions of its own.
 
 A character in a different guild starts with that guild's own collection. Data is collected from visible professions, guild-chat links and other online collectors; it is not copied from another guild.
 
@@ -80,9 +80,9 @@ Older releases could delete departed members' local observations. This update pr
 - **Known** means your current character has recorded the recipe. Counts refer to recipes shared by the guild, not all recipes in the game.
 - Material counts compare requirements with **your bags**, not the crafter's inventory.
 - Search by recipe, category or crafter. **Hide offline** and **Show my recipes** narrow the selected profession. A highlighted button means its filter is active.
-- **Cat** switches between category headings and a flat recipe list. Hover to see whether categories are on or off. Click a heading to collapse or expand it.
-- The adjacent button cycles **A-Z**, **Skill** (lowest required skill first) and **Skill** (highest first), keeping the same size in all three modes. Hover to see the current direction. Sorting applies within each category; switch to a flat list for a single sorted list. Unknown skill requirements appear last. [Skill data](docs/RECIPE_SKILLS.md).
-- Starting with 0.6.0-test.2, categories and highest required skill first are applied as defaults once, including existing installations. Your later category and sorting choices are saved across logins and retained by subsequent updates.
+- The tiny **sliders icon** above the recipe list opens a compact options popup. **Categories** toggles category headings. Click a heading in the list to collapse or expand it.
+- Choose **A-Z** or **Skill**, then **Asc** or **Desc**. Each pair allows exactly one selection. **Skill + Desc** puts the highest required profession skill first; **A-Z + Desc** reverses alphabetical order. Sorting applies within categories; turn Categories off to sort the whole list. Unknown skill requirements appear last in either skill direction. [Skill data](docs/RECIPE_SKILLS.md).
+- The first launch of **0.6.0-test.4** sets **Categories + Skill + Desc** once for everyone installing it, including earlier builds. Your later choices are saved across logins. Close the popup by clicking outside it, its close button, or the sliders icon again.
 - Recipe tooltips follow the row under your mouse when you scroll, sort, filter or collapse categories.
 - The crafter list shows **Self scan**, **Link** or **Cache** and a date. Hover a crafter to see who recorded the observation. Click to prepare a whisper; you send it yourself.
 - **Online** and **Offline** use the guild roster. **Cached** means current roster status is unavailable.
@@ -97,6 +97,8 @@ The bottom-right corner displays your version. When another GuildCraft collector
 An available update produces one local chat message per newer version per login. A known update is remembered and shown once on the next login. GuildCraft learns about releases from other collectors in the guild; it does not contact GitHub from inside WoW.
 
 Development builds have a **-test.N** suffix and a **Test** label. They exchange recipes normally, but neither advertise update notices nor display update reminders. Live versions use a plain version such as **0.6.0**. Versions older than 0.6.0 continue to share recipes; they do not have the new version-notice interface.
+
+To preview the update interface, use **`/gc updatepreview`**. It opens GuildCraft with a gold **Update available** label, example release notes on hover, and one local chat message marked **[Preview]**. The download link remains the official live-release link. This works in development builds too. The example is not saved or sent to other players and never changes the real release cache. Repeat the command, use **`/gc updatepreview off`**, or reload to end it.
 
 ## Sharing observations collected at different times
 
@@ -134,6 +136,8 @@ A separate local program can read that saved JSON and publish it to Discord usin
 | `/gc verify` | Verify guild membership with full roster checks |
 | `/gc status` | Show version, unread/retry counts and the current pause reason |
 | `/gc update` or `/gc version` | Open the copyable update link |
+| `/gc updatepreview` | Toggle a local example of the update notice |
+| `/gc updatepreview off` | End the local update preview |
 | `/gc scan` | Scan the visible recipes in your own or a linked guild profession |
 | `/gc sync` | Request shared observations; limited to once every 30 seconds |
 | `/gc import` | Queue a pass through eligible unread saved profession links |

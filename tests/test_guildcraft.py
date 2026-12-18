@@ -35,6 +35,8 @@ function methods:SetPoint(...) self.point={...} end
 function methods:ClearAllPoints() self.point=nil end
 function methods:SetText(t) self.textValue=tostring(t or '') end
 function methods:GetText() return self.textValue or '' end
+function methods:SetChecked(value) self.checked=value and true or false end
+function methods:GetChecked() return self.checked end
 function methods:Show() local old=self.shown; self.shown=true; if not old and self.scripts.OnShow then self.scripts.OnShow(self) end end
 function methods:Hide() self.shown=false; if self.scripts.OnHide then self.scripts.OnHide(self) end end
 function methods:IsShown() return self.shown end
@@ -64,6 +66,8 @@ UIParent=CreateFrame('Frame'); UIParent:SetSize(1920,1080)
 Minimap=CreateFrame('Frame','Minimap',UIParent); Minimap:SetSize(140,140)
 function GetCursorPosition() return 180,100 end
 function GetMouseFocus() return mouseFocus end
+function IsMouseButtonDown() return mouseDown end
+function MouseIsOver(frame) return mouseOver==frame end
 GameTooltip=CreateFrame('GameTooltip')
 GameFontHighlightSmall={}; UISpecialFrames={}; SlashCmdList={}; RAID_CLASS_COLORS={MAGE={r=.4,g=.7,b=1}}
 DEFAULT_CHAT_FRAME={AddMessage=function(_,t) prints[#prints+1]=t end}
@@ -246,7 +250,7 @@ class GuildCraftTests(unittest.TestCase):
         lua.execute("GuildCraft:VersionTick(100); assert(#prints==2 and prints[2]:find('0.6.10',1,true))")
 
     def test_category_headers_collapse_and_skill_sort_unknown_last(self):
-        lua = client(before_login="GuildCraftDB={recipeSort='name',groupRecipes=false}")
+        lua = client(before_login="GuildCraftDB={recipeSort='name',groupRecipes=false,browseDefaultsVersion=1}")
         lua.execute('''
         local g=GuildCraft; g.selectedProf='2259'
         assert(g.db.groupRecipes and g.db.recipeSort=='skillDesc','apply new defaults on upgrade')
@@ -269,24 +273,80 @@ class GuildCraftTests(unittest.TestCase):
         g.db.collapsedRecipes[rows[3].key]=true; rows=g:RecipeDisplayList(list)
         assert(#rows==3 and rows[3].collapsed)
         assert(list[1].key=='unknown','view sorting must not mutate record order or wire data')
-        g:Toggle()
-        g.window.sortButton.scripts.OnClick()
-        g.window.groupButton.scripts.OnClick()
-        assert(g.window.sortButton.text:GetText()=='A-Z')
-        assert(g.window.groupButton.text:GetText()=='Cat')
+        g.db.groupRecipes=false; g:SetRecipeSort('name','desc')
+        rows=g:RecipeDisplayList(list)
+        assert(rows[1].key=='low' and rows[4].key=='unknown','descending names must reverse alphabetical order')
+        g:SetRecipeSort(nil,'asc'); rows=g:RecipeDisplayList(list)
+        assert(rows[1].key=='unknown' and rows[4].key=='low')
         ''')
         relog(lua)
         lua.execute('''
         local g=GuildCraft; g:Toggle()
         assert(g.db.recipeSort=='name' and g.db.groupRecipes==false,'later choices must survive login')
-        assert(g.window.sortButton.text:GetText()=='A-Z' and g.window.groupButton.text:GetText()=='Cat')
-        g.window.sortButton.scripts.OnClick()
-        assert(g.window.sortButton.text:GetText()=='Skill')
+        g:SetRecipeSort('skill')
         ''')
         relog(lua)
         lua.execute('''
         assert(GuildCraft.db.recipeSort=='skillAsc' and GuildCraft.db.groupRecipes==false)
         ''')
+
+    def test_recipe_options_popup_choices_and_dismissal(self):
+        lua = client(scan=True)
+        lua.execute('''
+        local g=GuildCraft; g:Toggle(); g:SelectProfession('2259')
+        local w=g.window; local p=w.recipeOptions
+        assert(not p:IsShown())
+        w.optionsButton.scripts.OnClick(); assert(p:IsShown())
+        assert(p.categories.check:GetChecked() and p.skill.check:GetChecked() and p.desc.check:GetChecked())
+        assert(not p.name.check:GetChecked() and not p.asc.check:GetChecked())
+        p.name.scripts.OnClick()
+        assert(p.name.check:GetChecked() and not p.skill.check:GetChecked() and g.db.recipeSort=='nameDesc')
+        p.name.scripts.OnClick(); assert(p.name.check:GetChecked(),'selected sort type cannot be unchecked')
+        p.asc.scripts.OnClick()
+        assert(p.asc.check:GetChecked() and not p.desc.check:GetChecked() and g.db.recipeSort=='name')
+        p.skill.scripts.OnClick(); assert(g.db.recipeSort=='skillAsc')
+        p.categories.scripts.OnClick(); assert(not p.categories.check:GetChecked())
+        mouseDown=true; mouseOver=p; p.scripts.OnUpdate(p); assert(p:IsShown())
+        mouseOver=UIParent; p.scripts.OnUpdate(p); assert(not p:IsShown())
+        mouseDown=false; w.optionsButton.scripts.OnClick(); assert(p:IsShown())
+        w.optionsButton.scripts.OnClick(); assert(not p:IsShown())
+        w.optionsButton.scripts.OnClick(); g.showSummary=true; g:RefreshUI(); assert(not p:IsShown())
+        ''')
+        relog(lua)
+        lua.execute('''
+        local g=GuildCraft; g:Toggle(); g:SelectProfession('2259')
+        local p=g.window.recipeOptions
+        assert(not p.categories.check:GetChecked() and p.skill.check:GetChecked() and p.asc.check:GetChecked())
+        assert(g.db.browseDefaultsVersion==2,'defaults must only be applied once for this version')
+        ''')
+
+    def test_update_preview_is_local_temporary_and_separate_from_release_cache(self):
+        for version in ('0.6.0', '0.6.0-test.4'):
+            with self.subTest(version=version):
+                lua = client(before_login="GuildCraft.version=" + json.dumps(version))
+                lua.execute('''
+                local g=GuildCraft
+                g.db.latestRelease={version='0.6.0',notes='Real release'}
+                local saved=g.db.latestRelease; local originalVersion=g.version
+                g.controls={}; prints={}
+                SlashCmdList.GUILDCRAFT('updatepreview')
+                assert(g.updatePreview and g.window:IsShown() and #prints==1 and prints[1]:find('[Preview]',1,true))
+                assert(g.window.versionButton.text:GetText():find('Update available',1,true))
+                g:ShowVersionTooltip(g.window.versionButton)
+                assert(GameTooltip.lines[2]=='Update available: 0.6.1' and GameTooltip.lines[4]:find('Local preview',1,true))
+                assert(g.version==originalVersion and g.db.latestRelease==saved and not g:AvailableUpdate())
+                g:VersionTick(1000); assert(#prints==1,'preview must not enter automatic release reminders')
+                assert(#g.controls==0,'starting a preview must not queue network messages')
+                g:AnnounceVersion()
+                for _,packet in ipairs(g.controls) do
+                    assert(not packet[1]:find('0.6.1',1,true) and not packet[1]:find('Example:',1,true))
+                end
+                SlashCmdList.GUILDCRAFT('updatepreview off')
+                assert(not g:DisplayUpdate() and not g.window.versionButton.text:GetText():find('Update available',1,true))
+                SlashCmdList.GUILDCRAFT('updatepreview')
+                ''')
+                relog(lua, before_login="GuildCraft.version=" + json.dumps(version))
+                lua.execute("assert(not GuildCraft.updatePreview and not GuildCraft:DisplayUpdate() and GuildCraft.db.latestRelease.version=='0.6.0')")
 
     def test_stationary_mouse_tooltip_follows_scrolling_sorting_and_hidden_rows(self):
         lua = client(scan=True)
@@ -315,8 +375,8 @@ class GuildCraftTests(unittest.TestCase):
         lua = client(scan=True, before_login="GuildCraft.version='0.6.0'")
         lua.execute('''
         local g=GuildCraft; g:Toggle()
-        assert(g.window.groupButton.text:GetText()=='Cat')
-        assert(g.window.sortButton.text:GetText()=='Skill')
+        assert(g.window.recipeOptions.categories.check:GetChecked())
+        assert(g.window.recipeOptions.skill.check:GetChecked() and g.window.recipeOptions.desc.check:GetChecked())
         assert(g.window.online.text:GetText()=='Hide offline')
         assert(g.window.mine.text:GetText()=='Show my recipes')
         g.window.online.scripts.OnClick(); assert(g.onlineOnly)
