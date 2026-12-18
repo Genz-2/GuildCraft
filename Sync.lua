@@ -7,6 +7,7 @@ function GC:ResetSync()
     self.lastBroadcast, self.retryBroadcast, self.requestTimes = {}, {}, {}
     self.lastSync, self.announceAt, self.manifestIDs, self.manifestRefresh, self.autoSyncAt = nil, nil, nil, nil, nil
     self.sendElapsed, self.lastWasManifest = 0, false
+    self.versionReplyAt = nil
 end
 
 function GC:Queue(message, channel, target)
@@ -50,6 +51,7 @@ function GC:RequestSync(quiet)
     self:Queue("Q", "GUILD")
     self:Announce()
     self:AnnounceVersion()
+    self:AnnounceClientVersion()
     if GuildRoster then GuildRoster() end
     if not quiet then self:Print("Requested saved guild observations, including data collected by other players. Large collections take a few minutes.") end
 end
@@ -109,11 +111,14 @@ function GC:Receive(prefix, message, channel, sender)
     local f = self:ReadFields(message)
     if command == "V" then
         self:ReceiveVersion(f, channel)
+    elseif command == "I" then
+        self:ReceiveClientVersion(f, channel, who)
     elseif command == "Q" and channel == "GUILD" and #f == 1 then
         self.announceAt = self.announceAt or (now + 1 + math.random() * 4)
         if not self.versionReplyAt or now - self.versionReplyAt > 30 then
             self.versionReplyAt = now
             self:AnnounceVersion()
+            self:AnnounceClientVersion()
         end
     elseif command == "H" and channel == "GUILD" and (#f - 1) % 3 == 0 then
         for i = 2, #f, 3 do

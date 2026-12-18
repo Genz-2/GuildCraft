@@ -42,7 +42,7 @@ Then use `/reload` in game. The public HTTPS clone does not require a GitHub acc
 
 ## Compatibility
 
-For **WoW 3.3.5 / Epoch Reborn**, Interface **30300**. Version **0.6.0** keeps the existing recipe protocol and exchanges recipes in both directions with **0.5.3**. It also retains the 0.3.x/0.4.x observation format. Your character can read guild members' profession links and receive shared recipes without having any professions of its own.
+For **WoW 3.3.5 / Epoch Reborn**, Interface **30300**. Version **0.6.1** keeps the existing recipe protocol and exchanges recipes in both directions with **0.5.3** and **0.6.0**. It also retains the 0.3.x/0.4.x observation format. Your character can read guild members' profession links and receive shared recipes without having any professions of its own.
 
 A character in a different guild starts with that guild's own collection. Data is collected from visible professions, guild-chat links and other online collectors; it is not copied from another guild.
 
@@ -61,6 +61,8 @@ Failed links are retried automatically after increasing delays: **30 seconds, 2 
 ## Characters and verified guild membership
 
 Open **Characters** at the bottom of the left menu, or use `/gc characters`. Search saved crafters by name or profession, including inactive and hidden records.
+
+Small grey text shows each character's reported GuildCraft version. **(cached)** marks a last-known version from an offline character or an earlier session. Hover the row for the report date. **Version unknown** means no direct version report has been received; it does not mean the addon is missing. This reporting requires **0.6.1 or later** on the reporting character. Versions are remembered separately for each realm and guild. Update announcements are never treated as proof of the sender's installed version.
 
 - Recipe results, Summary totals and local exports include only guild members verified by this client's guild roster during the current session (plus your own character). Unverified records remain in Characters, labelled **Awaiting verification**.
 - GuildCraft checks automatically after login or a guild change. **Verify guild** (`/gc verify`) repeats the check. It requests the full roster, temporarily enabling offline members if needed. The previous offline filter is restored after 24 seconds, on logout or on guild change. An empty, incomplete or online-only response never establishes that someone left.

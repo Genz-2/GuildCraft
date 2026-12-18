@@ -149,15 +149,15 @@ function GetTradeSkillReagentItemLink(i,j) if uncached then return nil end; retu
 
 
 @lru_cache(maxsize=None)
-def legacy_source(name):
-    return subprocess.check_output(['git', '-C', str(ROOT), 'show', 'v0.5.3:' + name]).decode('utf-8-sig')
+def legacy_source(name, tag='v0.5.3'):
+    return subprocess.check_output(['git', '-C', str(ROOT), 'show', tag + ':' + name]).decode('utf-8-sig')
 
 
 def client(name='Alice', scan=False, before_login=None, legacy=False):
     runtime = LuaRuntime(unpack_returned_tuples=True)
     runtime.execute(MOCK)
     runtime.globals().player = name
-    read = legacy_source if legacy else lambda name: (ROOT / name).read_text(encoding='utf-8')
+    read = (lambda name: legacy_source(name, legacy if isinstance(legacy, str) else 'v0.5.3')) if legacy else lambda name: (ROOT / name).read_text(encoding='utf-8')
     for source in read('GuildCraft.toc').splitlines():
         if source.endswith('.lua'):
             runtime.execute(read(source), name=source)
@@ -204,6 +204,49 @@ def relog(lua, before_login=None):
 
 
 class GuildCraftTests(unittest.TestCase):
+    def test_client_versions_are_direct_guild_scoped_and_cached(self):
+        lua = client(scan=True)
+        lua.execute('''
+        local g=GuildCraft
+        g:PublishProfession('Bob','2259',g:Copy(g.character.professions['2259']),'link',{observedAt=epoch})
+        g:Receive(g.prefix,g:Fields('V',1,'0.8.0','Relayed release'),'GUILD','Bob')
+        assert(not g:ClientVersionInfo('Bob'),'a release relay does not identify the installed version')
+        g:ToggleCharacters(); local row
+        for _,r in ipairs(g.charactersWindow.rows) do if r.entry and r.entry.name=='Bob' then row=r end end
+        assert(row.version:GetText()=='Version unknown')
+        g:Receive(g.prefix,g:Fields('I',1,'0.6.2-test.1'),'GUILD','Bob')
+        g:RefreshCharacters(); assert(row.version:GetText()=='v0.6.2-test.1')
+        local version,cached=g:ClientVersionInfo('Bob'); assert(version=='0.6.2-test.1' and not cached)
+        assert(g.db.latestRelease.version=='0.8.0','client identity must not modify update notices')
+        g:Receive(g.prefix,g:Fields('I',1,'0.6.1'),'GUILD','Bob')
+        assert(g:ClientVersionInfo('Bob')=='0.6.1','a downgrade must replace the last report')
+        g:Receive(g.prefix,g:Fields('I',1,'0.9.0'),'WHISPER','Bob')
+        g:Receive(g.prefix,g:Fields('I',1,'|cffff0000Fake'),'GUILD','Bob')
+        g:Receive(g.prefix,g:Fields('I',1,'0.6.2-test.01'),'GUILD','Bob')
+        assert(g:ClientVersionInfo('Bob')=='0.6.1')
+        guild='Another Guild'; g:UpdateContext(); assert(not g:ClientVersionInfo('Bob'))
+        guild='Test Guild'; g:UpdateContext(); g:UpdateRoster()
+        version,cached=g:ClientVersionInfo('Bob'); assert(version=='0.6.1' and cached)
+        assert(g:ClientVersionInfo(player)==g.version)
+        ''')
+        relog(lua)
+        lua.execute('''
+        local g=GuildCraft; local version,cached=g:ClientVersionInfo('Bob')
+        assert(version=='0.6.1' and cached)
+        g:ToggleCharacters()
+        for _,row in ipairs(g.charactersWindow.rows) do
+            if row.entry and row.entry.name=='Bob' then assert(row.version:GetText()=='v0.6.1 (cached)') end
+        end
+        ''')
+
+    def test_unmodified_060_ignores_client_identity_and_still_syncs(self):
+        old = client('Alice', scan=True, legacy='v0.6.0')
+        new = client('Bob', scan=True)
+        packets = network({'Alice': old, 'Bob': new})
+        self.assertTrue(any(who == 'Bob' and message.startswith('I~') for who, message in packets))
+        old.execute("assert(GuildCraft.members.Bob.professions['2259'].recipes.s2330)")
+        new.execute("assert(GuildCraft.members.Alice.professions['2259'].recipes.s2330 and not GuildCraft:ClientVersionInfo('Alice'))")
+
     def test_unmodified_053_exchanges_recipes_with_new_build_in_both_directions(self):
         old = client('Alice', scan=True, legacy=True)
         new = client('Bob', scan=True, before_login="GuildCraft.version='0.6.0'")
@@ -227,6 +270,8 @@ class GuildCraftTests(unittest.TestCase):
             lua.execute("GuildCraft:VersionTick(1000); assert(not GuildCraft:AvailableUpdate())")
         live.execute("assert(GuildCraft.members.Bob.professions['2259'].recipes.s2330)")
         preview.execute("assert(GuildCraft.members.Alice.professions['2259'].recipes.s2330)")
+        live.execute("assert(GuildCraft:ClientVersionInfo('Bob')=='9.0.0-test.1')")
+        preview.execute("assert(GuildCraft:ClientVersionInfo('Alice')=='0.6.0')")
 
     def test_release_notice_once_per_version_per_login_and_numeric_comparison(self):
         lua = client(before_login="GuildCraft.version='0.6.9'")

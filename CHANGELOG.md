@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.1
+
+- Show reported addon versions in small grey text in Characters, marking cached and unknown versions.
+- Exchange installed-version reports separately from release notices, without changing recipe synchronization.
+- Retain last-known versions per realm and guild, including the report date on hover.
+
 ## 0.6.0
 
 - Group recipes under collapsible category headings.
