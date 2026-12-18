@@ -1,6 +1,6 @@
 local GC = GuildCraft
 GC.updateURL = "https://github.com/Genz-2/GuildCraft/releases/latest"
-GC.releaseNotes = "Categories and skill sorting; version notices and update link; scrolling tooltips."
+GC.releaseNotes = "Clearer category and sort labels; categories and highest required skill first by default; remembers your later choices."
 
 local function Stable(value)
     if type(value) ~= "string" or #value > 24 then return end

@@ -1,4 +1,4 @@
-GuildCraft = { version = "0.6.0-test.1", prefix = "GuildCraft2", roster = {}, peers = {} }
+GuildCraft = { version = "0.6.0-test.2", prefix = "GuildCraft2", roster = {}, peers = {} }
 local GC = GuildCraft
 local UNKNOWN_ICON = "Interface\\Icons\\INV_Misc_QuestionMark"
 GC.unknownIcon = UNKNOWN_ICON
@@ -223,6 +223,11 @@ function GC:Initialize()
     -- A later explicit /gc autolinks off still persists across logins.
     if not self.db.automationVersion then
         self.db.autoLinks, self.db.automationVersion = true, 1
+    end
+    -- Apply the new browsing defaults once, then retain the user's later choices.
+    if not self.db.browseDefaultsVersion then
+        self.db.groupRecipes, self.db.recipeSort = true, "skillDesc"
+        self.db.browseDefaultsVersion = 1
     end
     self.db.characters, self.db.guilds = self.db.characters or {}, self.db.guilds or {}
     self.player, self.realm = UnitName("player"), GetRealmName()

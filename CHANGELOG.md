@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.0-test.2
+
+- Label the browsing controls Cat: on/off, Name A-Z, Skill low and Skill high.
+- Start with categories and highest required skill first, applying these defaults once for existing installations too.
+- Remember subsequent category and sorting choices across logins.
+
 ## 0.6.0-test.1
 
 - Add a discreet bottom-right version display, live-release notices, short release summaries and a copyable download link.

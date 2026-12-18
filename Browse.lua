@@ -6,7 +6,7 @@ function GC:RecipeSkill(recipe)
 end
 
 function GC:CycleRecipeSort()
-    local current = self.db.recipeSort or "name"
+    local current = self.db.recipeSort or "skillDesc"
     for i, mode in ipairs(modes) do
         if current == mode then self.db.recipeSort = modes[i % #modes + 1]; break end
     end
@@ -22,7 +22,7 @@ end
 function GC:RecipeDisplayList(list)
     local sorted = {}
     for _, entry in ipairs(list) do sorted[#sorted + 1] = entry end
-    local mode, grouped = self.db.recipeSort or "name", self.db.groupRecipes ~= false
+    local mode, grouped = self.db.recipeSort or "skillDesc", self.db.groupRecipes ~= false
     table.sort(sorted, function(a, b)
         if grouped then
             local left, right = self:RecipeCategory(a), self:RecipeCategory(b)

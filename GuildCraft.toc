@@ -2,7 +2,7 @@
 ## Title: GuildCraft
 ## Notes: Browse your guild's shared professions, recipes, materials and crafters. /gc
 ## Author: Genzin
-## Version: 0.6.0-test.1
+## Version: 0.6.0-test.2
 ## SavedVariables: GuildCraftDB, GuildCraftExportJSON
 
 Core.lua

@@ -120,7 +120,7 @@ local HELP_PAGES = {
         {"3. Browse the guild", "Choose a profession on Summary or in the left menu, then select a recipe. The right panel shows its item, materials and recorded crafters. Collections are exchanged automatically with online GuildCraft users, at login, after new data and during periodic checks."},
     }},
     { title = "Browsing", sections = {
-        {"Find a recipe or crafter", "Search by recipe, category or crafter. Hide offline keeps recipes with an online crafter; Show my recipes keeps your recorded recipes. The small list buttons toggle categories and cycle A-Z, skill ascending and skill descending. Click a category heading to collapse it. Unknown skill requirements appear last."},
+        {"Find a recipe or crafter", "Search by recipe, category or crafter. Hide offline keeps recipes with an online crafter; Show my recipes keeps your recorded recipes. Cat: on/off toggles categories. The sort button cycles Name A-Z, Skill low and Skill high. The default is categories with highest required skill first; your later choices are saved. Click a heading to collapse it. Unknown skill requirements appear last."},
         {"Items and materials", "Hover an item or reagent for its tooltip; click to inspect it. Shift-click inserts a link into an open chat edit box. View recipe opens the recipe link. Material counts compare requirements with YOUR bags."},
         {"Who can make it?", "The crafter list shows recorded recipe knowledge. Click a crafter to prepare a whisper, which you send yourself. Hover for the source and observation date. Online status comes from the guild roster; Cached means current status is unavailable."},
         {"Read the dates", "Self scan means the crafter scanned their own profession; Link means it was read from a profession link; Cache means older imported data. Recipe knowledge does not verify materials, cooldowns or availability. Known marks recipes recorded for your character."},
@@ -370,17 +370,16 @@ function GC:BuildUI()
     window.professionTitle = Label(window.recipePanel, "", 14, 54, -11, 276, C.accent)
     SingleLine(window.professionTitle, 18)
     window.recipeCount = Label(window.recipePanel, "", 10, 54, -33, 276, C.muted)
-    window.collectionNote = SingleLine(Label(window.recipePanel, "", 9, 13, -56, 232, C.muted), 12)
-    window.groupButton = Button(window.recipePanel, "", 24, 21, function()
+    window.collectionNote = SingleLine(Label(window.recipePanel, "", 9, 13, -56, 168, C.muted), 12)
+    window.groupButton = Button(window.recipePanel, "Cat: on", 64, 21, function()
         GC.db.groupRecipes = GC.db.groupRecipes == false
         GC.recipeOffset = 0; GC:RefreshUI()
     end)
-    window.groupButton:SetPoint("TOPRIGHT", -52, -49)
-    window.groupButton.icon = Icon(window.groupButton, 18, 3, -2)
-    Hint(window.groupButton, "Recipe categories", "Toggle category headings or a flat recipe list. Click a heading to collapse or expand its recipes.")
-    window.sortButton = Button(window.recipePanel, "A-Z", 38, 21, function() GC:CycleRecipeSort() end)
+    window.groupButton:SetPoint("TOPRIGHT", -94, -49)
+    Hint(window.groupButton, "Recipe categories", "Cat: on groups recipes under category headings. Cat: off shows a flat list. Click a heading to collapse or expand it. Your choice is saved.")
+    window.sortButton = Button(window.recipePanel, "Skill high", 80, 21, function() GC:CycleRecipeSort() end)
     window.sortButton:SetPoint("TOPRIGHT", -8, -49)
-    Hint(window.sortButton, "Sort recipes", "Click to cycle: name A-Z, required skill low to high, required skill high to low. Sorting applies within categories; turn categories off to sort the whole list. Unknown requirements are placed last.")
+    Hint(window.sortButton, "Sort recipes", "Click to cycle: Name A-Z, Skill low (lowest required skill first), Skill high (highest first). Sorting applies within categories; turn categories off to sort the whole list. Unknown requirements are placed last. Your choice is saved.")
     window.recipePanel:EnableMouseWheel(true)
     window.recipePanel:SetScript("OnMouseWheel", function(_, delta) GC:ScrollRecipes(-delta * 3) end)
     for i = 1, 16 do
@@ -548,8 +547,8 @@ function GC:RefreshUI()
     w.mine:SetBackdropBorderColor(unpack(self.mineOnly and C.accent or C.edge))
     w.online.text:SetTextColor(unpack(self.onlineOnly and C.accent or {0.9, 0.93, 0.96}))
     w.mine.text:SetTextColor(unpack(self.mineOnly and C.accent or {0.9, 0.93, 0.96}))
-    w.groupButton.icon:SetTexture("Interface\\Buttons\\UI-" .. (self.db.groupRecipes == false and "Plus" or "Minus") .. "Button-Up")
-    w.sortButton.text:SetText(({ name = "A-Z", skillAsc = "1-9", skillDesc = "9-1" })[self.db.recipeSort or "name"] or "A-Z")
+    w.groupButton.text:SetText(self.db.groupRecipes == false and "Cat: off" or "Cat: on")
+    w.sortButton.text:SetText(({ name = "Name A-Z", skillAsc = "Skill low", skillDesc = "Skill high" })[self.db.recipeSort or "skillDesc"] or "Skill high")
     w.automationStatus:SetText(self.db.autoLinks == false and "Automatic sharing / Link reading paused" or "Automatic sharing and link reading")
     local professions, list = self:GetCatalogue(self.selectedProf, self.query, self.onlineOnly, self.mineOnly)
     local profList = {}

@@ -246,15 +246,18 @@ class GuildCraftTests(unittest.TestCase):
         lua.execute("GuildCraft:VersionTick(100); assert(#prints==2 and prints[2]:find('0.6.10',1,true))")
 
     def test_category_headers_collapse_and_skill_sort_unknown_last(self):
-        lua = client()
+        lua = client(before_login="GuildCraftDB={recipeSort='name',groupRecipes=false}")
         lua.execute('''
         local g=GuildCraft; g.selectedProf='2259'
+        assert(g.db.groupRecipes and g.db.recipeSort=='skillDesc','apply new defaults on upgrade')
         local list={
           {key='unknown',recipe={name='Alpha',category='Potions',spellID=999999}},
           {key='high',recipe={name='Elixir',category='Potions',spellID=17573}},
           {key='low',recipe={name='Potion',category='Potions',spellID=2330}},
           {key='other',recipe={name='Other',category='',spellID=0}}
         }
+        local defaults=g:RecipeDisplayList(list)
+        assert(defaults[3].isHeader and defaults[4].key=='high' and defaults[5].key=='low')
         g.db.groupRecipes=false; g.db.recipeSort='skillAsc'
         local rows=g:RecipeDisplayList(list)
         assert(rows[1].key=='low' and rows[2].key=='high' and rows[3].key=='unknown' and rows[4].key=='other')
@@ -266,6 +269,23 @@ class GuildCraftTests(unittest.TestCase):
         g.db.collapsedRecipes[rows[3].key]=true; rows=g:RecipeDisplayList(list)
         assert(#rows==3 and rows[3].collapsed)
         assert(list[1].key=='unknown','view sorting must not mutate record order or wire data')
+        g:Toggle()
+        g.window.sortButton.scripts.OnClick()
+        g.window.groupButton.scripts.OnClick()
+        assert(g.window.sortButton.text:GetText()=='Name A-Z')
+        assert(g.window.groupButton.text:GetText()=='Cat: off')
+        ''')
+        relog(lua)
+        lua.execute('''
+        local g=GuildCraft; g:Toggle()
+        assert(g.db.recipeSort=='name' and g.db.groupRecipes==false,'later choices must survive login')
+        assert(g.window.sortButton.text:GetText()=='Name A-Z' and g.window.groupButton.text:GetText()=='Cat: off')
+        g.window.sortButton.scripts.OnClick()
+        assert(g.window.sortButton.text:GetText()=='Skill low')
+        ''')
+        relog(lua)
+        lua.execute('''
+        assert(GuildCraft.db.recipeSort=='skillAsc' and GuildCraft.db.groupRecipes==false)
         ''')
 
     def test_stationary_mouse_tooltip_follows_scrolling_sorting_and_hidden_rows(self):
@@ -277,7 +297,7 @@ class GuildCraftTests(unittest.TestCase):
             local r=g:Copy(prototype); r.name=string.format('Recipe %02d',i); r.itemID=1000+i
             r.spellID=i==1 and 2330 or 17573; prof.recipes['r'..i]=r
         end
-        g.db.groupRecipes=false; g:Toggle(); g:SelectProfession('2259')
+        g.db.groupRecipes=false; g.db.recipeSort='name'; g:Toggle(); g:SelectProfession('2259')
         local row=g.window.recipeRows[1]; mouseFocus=row; row.scripts.OnEnter(row)
         local original=GameTooltip.link
         g:ScrollRecipes(3)
@@ -295,6 +315,8 @@ class GuildCraftTests(unittest.TestCase):
         lua = client(scan=True, before_login="GuildCraft.version='0.6.0'")
         lua.execute('''
         local g=GuildCraft; g:Toggle()
+        assert(g.window.groupButton.text:GetText()=='Cat: on')
+        assert(g.window.sortButton.text:GetText()=='Skill high')
         assert(g.window.online.text:GetText()=='Hide offline')
         assert(g.window.mine.text:GetText()=='Show my recipes')
         g.window.online.scripts.OnClick(); assert(g.onlineOnly)
