@@ -126,7 +126,7 @@ local HELP_PAGES = {
         {"Items and materials", "Hover an item or reagent for its tooltip; click to inspect it. Shift-click inserts a link into an open chat edit box. View recipe opens the recipe link. Material counts compare requirements with YOUR bags."},
         {"Who can make it?", "The crafter list shows recorded recipe knowledge. Click a crafter to prepare a whisper, which you send yourself. Hover for the source and observation date. Online status comes from the guild roster; Cached means current status is unavailable."},
         {"Read the dates", "Self scan means the crafter scanned their own profession; Link means it was read from a profession link; Cache means older imported data. Recipe knowledge does not verify materials, cooldowns or availability. Known marks recipes recorded for your character."},
-        {"Versions and updates", "Your version is at the bottom right. Hover for release information; click to select the download link and press Ctrl+C. A newer live release learned from another guild collector adds Update available and one chat reminder per version per login. Test builds share recipes but do not advertise updates. /gc updatepreview shows a local example of the notice; repeat it or use /gc updatepreview off to stop. The example is not saved or sent to other players. /gc update opens the download link."},
+        {"Versions and updates", "Your version is at the bottom right. Hover for release information; click to select the download link and press Ctrl+C. A newer live release learned from another guild collector adds Update available in yellow and one chat reminder per version per login. GuildCraft does not check GitHub directly from inside WoW. /gc update opens the download link."},
     }},
     { title = "Sharing & links", sections = {
         {"Guildies do not all need the addon", "A guildie can link their profession in guild chat. GuildCraft saves links it sees while you are online. Ordinary item links do not prove that the sender knows a recipe. Messages missed by every collector cannot be recovered."},
@@ -809,9 +809,9 @@ function GC:RefreshStatus()
         state = pending .. " unread links. " .. (reason or "Reading automatically. You can keep GuildCraft open.")
     elseif not self.guildName then state = "Personal collection. Join a guild to share professions." end
     self.window.status:SetText(state)
-    local update = self:DisplayUpdate()
+    local update = self:AvailableUpdate()
     self.window.versionButton.text:SetText("v" .. self.version .. (update and "  |  Update available" or (self:IsTestBuild() and "  |  Test" or "")))
-    self.window.versionButton.text:SetTextColor(unpack(update and C.accent or C.muted))
+    self.window.versionButton.text:SetTextColor(unpack(update and {1, 1, 0} or C.muted))
     if GameTooltip:IsOwned(self.window.versionButton) and GameTooltip:IsShown() then
         self:ShowVersionTooltip(self.window.versionButton)
     end
@@ -851,11 +851,10 @@ function GC:ShowVersionTooltip(button)
     GameTooltip:SetOwner(button, "ANCHOR_TOP")
     GameTooltip:ClearLines()
     GameTooltip:AddLine("GuildCraft " .. self.version .. (self:IsTestBuild() and " (Test)" or " (Live)"), 1, 0.82, 0)
-    local update = self:DisplayUpdate()
+    local update = self:AvailableUpdate()
     if update then
-        GameTooltip:AddLine("Update available: " .. update.version, 1, 0.82, 0)
+        GameTooltip:AddLine("Update available: " .. update.version, 1, 1, 0)
         GameTooltip:AddLine(update.notes, 0.9, 0.9, 0.9, true)
-        if self.updatePreview then GameTooltip:AddLine("Local preview only. /gc updatepreview off closes it.", 0.7, 0.8, 0.8, true) end
     elseif self:IsTestBuild() then
         GameTooltip:AddLine("This build does not advertise an update to guild members.", 0.8, 0.8, 0.8, true)
         GameTooltip:AddLine(self.releaseNotes, 0.9, 0.9, 0.9, true)

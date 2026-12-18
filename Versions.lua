@@ -1,6 +1,6 @@
 local GC = GuildCraft
 GC.updateURL = "https://github.com/Genz-2/GuildCraft/releases/latest"
-GC.releaseNotes = "Compact recipe-options popup with categories, name/skill and ascending/descending choices; local update preview."
+GC.releaseNotes = "Recipe categories and skill sorting; compact options popup; clearer filters; scrolling tooltips; yellow update notices and download link."
 
 local function Stable(value)
     if type(value) ~= "string" or #value > 24 then return end
@@ -37,24 +37,6 @@ function GC:AvailableUpdate()
     if self:ValidRelease(release) and Stable(release.version) > Stable(self.version) then return release end
 end
 
-function GC:DisplayUpdate()
-    return self.updatePreview or self:AvailableUpdate()
-end
-
-function GC:PreviewUpdate(enabled)
-    -- UI-only example: never saved in the release cache or sent to other players.
-    if enabled then
-        self.updatePreview = { version = "0.6.1", notes = "Example: improved recipe browsing and sorting options." }
-        if not self.window then self:BuildUI() end
-        self.window:Show()
-        self:Print("[Preview] Update available: 0.6.1. Hover the version at the bottom right for changes; click to copy the download link. /gc updatepreview off ends this local example.")
-    else
-        self.updatePreview = nil
-        self:Print("Update preview closed.")
-    end
-    if self.window then self:RefreshStatus() end
-end
-
 function GC:AnnounceVersion()
     -- Development builds neither announce themselves nor relay release notices.
     -- Recipe exchange still uses the unchanged GuildCraft2 protocol.
@@ -82,6 +64,6 @@ function GC:VersionTick(now)
     self.versionNotified = self.versionNotified or {}
     if update and not self.versionNotified[update.version] then
         self.versionNotified[update.version] = true
-        self:Print("Update available: " .. update.version .. ". Click the version at the bottom right of GuildCraft, or use /gc update.")
+        self:Print("|cffffff00Update available: " .. update.version .. "|r. Click the version at the bottom right of GuildCraft, or use /gc update.")
     end
 end

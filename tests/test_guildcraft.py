@@ -320,34 +320,6 @@ class GuildCraftTests(unittest.TestCase):
         assert(g.db.browseDefaultsVersion==2,'defaults must only be applied once for this version')
         ''')
 
-    def test_update_preview_is_local_temporary_and_separate_from_release_cache(self):
-        for version in ('0.6.0', '0.6.0-test.4'):
-            with self.subTest(version=version):
-                lua = client(before_login="GuildCraft.version=" + json.dumps(version))
-                lua.execute('''
-                local g=GuildCraft
-                g.db.latestRelease={version='0.6.0',notes='Real release'}
-                local saved=g.db.latestRelease; local originalVersion=g.version
-                g.controls={}; prints={}
-                SlashCmdList.GUILDCRAFT('updatepreview')
-                assert(g.updatePreview and g.window:IsShown() and #prints==1 and prints[1]:find('[Preview]',1,true))
-                assert(g.window.versionButton.text:GetText():find('Update available',1,true))
-                g:ShowVersionTooltip(g.window.versionButton)
-                assert(GameTooltip.lines[2]=='Update available: 0.6.1' and GameTooltip.lines[4]:find('Local preview',1,true))
-                assert(g.version==originalVersion and g.db.latestRelease==saved and not g:AvailableUpdate())
-                g:VersionTick(1000); assert(#prints==1,'preview must not enter automatic release reminders')
-                assert(#g.controls==0,'starting a preview must not queue network messages')
-                g:AnnounceVersion()
-                for _,packet in ipairs(g.controls) do
-                    assert(not packet[1]:find('0.6.1',1,true) and not packet[1]:find('Example:',1,true))
-                end
-                SlashCmdList.GUILDCRAFT('updatepreview off')
-                assert(not g:DisplayUpdate() and not g.window.versionButton.text:GetText():find('Update available',1,true))
-                SlashCmdList.GUILDCRAFT('updatepreview')
-                ''')
-                relog(lua, before_login="GuildCraft.version=" + json.dumps(version))
-                lua.execute("assert(not GuildCraft.updatePreview and not GuildCraft:DisplayUpdate() and GuildCraft.db.latestRelease.version=='0.6.0')")
-
     def test_stationary_mouse_tooltip_follows_scrolling_sorting_and_hidden_rows(self):
         lua = client(scan=True)
         lua.execute('''

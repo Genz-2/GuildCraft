@@ -1,29 +1,12 @@
 # Changelog
 
-## 0.6.0-test.4
+## 0.6.0
 
-- Replace the browsing buttons with a tiny sliders icon and a checkbox popup: Categories, A-Z / Skill, Asc / Desc.
-- Support both alphabetical directions as well as both required-skill directions.
-- Apply Categories + Skill + Desc once on installation, then remember subsequent choices.
-- Add `/gc updatepreview` to demonstrate the update label, release tooltip and local chat notice without saving or sharing a fake release.
-
-## 0.6.0-test.3
-
-- Shorten the category button to Cat and sorting labels to A-Z and Skill for both skill directions.
-- Keep the sort button at the same size in every mode; show the current category setting and sort direction on hover.
-- Retain saved browsing choices and the existing defaults.
-
-## 0.6.0-test.2
-
-- Label the browsing controls Cat: on/off, Name A-Z, Skill low and Skill high.
-- Start with categories and highest required skill first, applying these defaults once for existing installations too.
-- Remember subsequent category and sorting choices across logins.
-
-## 0.6.0-test.1
-
-- Add a discreet bottom-right version display, live-release notices, short release summaries and a copyable download link.
-- Separate development and live releases; development builds do not advertise updates to guild members.
-- Group recipes under collapsible categories and add compact name/required-skill sorting controls.
+- Group recipes under collapsible category headings.
+- Add a tiny sliders icon with a checkbox popup: Categories, A-Z / Skill, Asc / Desc.
+- Default to Categories + Skill + Desc and remember later choices across logins.
+- Sort by name or required profession skill in either direction, with unknown skill requirements last.
+- Show the installed version, yellow update notices, release summaries on hover and a copyable download link.
 - Rename the filters to Hide offline and Show my recipes.
 - Refresh recipe tooltips when the list moves under a stationary mouse.
 - Preserve two-way recipe synchronization with 0.5.3.
