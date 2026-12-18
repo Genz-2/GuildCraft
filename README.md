@@ -4,6 +4,8 @@ A guild profession directory for **World of Warcraft 3.3.5 / Epoch Reborn**. Bro
 
 **[Download GuildCraft](https://github.com/Genz-2/GuildCraft/releases/latest)** | [Report a problem](https://github.com/Genz-2/GuildCraft/issues) | [Changelog](CHANGELOG.md)
 
+This branch contains **0.6.0-test.1**, a separate development build. [Download this build](https://github.com/Genz-2/GuildCraft/releases/tag/v0.6.0-test.1). The live download link above continues to point to the current live release.
+
 - Capture profession links posted in guild chat, including links from players without this addon.
 - Read queued links automatically and share observations with other online GuildCraft users.
 - Keep separate collections for each realm and guild, including characters on the same account in different guilds.
@@ -42,7 +44,7 @@ Then use `/reload` in game. The public HTTPS clone does not require a GitHub acc
 
 ## Compatibility
 
-For **WoW 3.3.5 / Epoch Reborn**, Interface **30300**. Version **0.5.3** exchanges observations with collectors running 0.3.0 or newer. Keep all collectors updated to use the current features. Your character can read guild members' profession links and receive shared recipes without having any professions of its own.
+For **WoW 3.3.5 / Epoch Reborn**, Interface **30300**. Version **0.6.0-test.1** keeps the existing recipe protocol and exchanges recipes in both directions with **0.5.3**. It also retains the 0.3.x/0.4.x observation format. Your character can read guild members' profession links and receive shared recipes without having any professions of its own.
 
 A character in a different guild starts with that guild's own collection. Data is collected from visible professions, guild-chat links and other online collectors; it is not copied from another guild.
 
@@ -77,12 +79,23 @@ Older releases could delete departed members' local observations. This update pr
 - Hover items and materials for game tooltips. Click to inspect them. Shift-click inserts a link into an open chat edit box.
 - **Known** means your current character has recorded the recipe. Counts refer to recipes shared by the guild, not all recipes in the game.
 - Material counts compare requirements with **your bags**, not the crafter's inventory.
-- Search by recipe, category or crafter. **Online only** and **My recipes** narrow the selected profession.
+- Search by recipe, category or crafter. **Hide offline** and **Show my recipes** narrow the selected profession. A highlighted button means its filter is active.
+- Recipes are grouped by category. Click a heading to collapse or expand it. The small **+/-** button above the list switches between categories and a flat list.
+- The adjacent sort button cycles **A-Z**, **1-9** and **9-1**: name, required profession skill ascending and required skill descending. Sorting applies within each category; switch to a flat list for a single sorted list. Unknown skill requirements appear last. [Skill data](docs/RECIPE_SKILLS.md).
+- Recipe tooltips follow the row under your mouse when you scroll, sort, filter or collapse categories.
 - The crafter list shows **Self scan**, **Link** or **Cache** and a date. Hover a crafter to see who recorded the observation. Click to prepare a whisper; you send it yourself.
 - **Online** and **Offline** use the guild roster. **Cached** means current roster status is unavailable.
 - Scroll long lists, drag the frame to move it, and press Escape to close it.
 
 Knowing a recipe does not guarantee materials, an available cooldown or a crafter willing to craft it. Observations from old links can be outdated; their dates remain visible. Reopen your own profession after learning new recipes.
+
+## Version and updates
+
+The bottom-right corner displays your version. When another GuildCraft collector announces a newer live release, it adds **Update available**. Hover to read a short description of that release; click to select the official download link and press **Ctrl+C**. `/gc update` opens the same link.
+
+An available update produces one local chat message per newer version per login. A known update is remembered and shown once on the next login. GuildCraft learns about releases from other collectors in the guild; it does not contact GitHub from inside WoW.
+
+Development builds have a **-test.N** suffix and a **Test** label. They exchange recipes normally, but neither advertise update notices nor display update reminders. Live versions use a plain version such as **0.6.0**. Versions older than 0.6.0 continue to share recipes; they do not have the new version-notice interface.
 
 ## Sharing observations collected at different times
 
@@ -119,6 +132,7 @@ A separate local program can read that saved JSON and publish it to Discord usin
 | `/gc characters` | Open saved characters, pins and local hide/restore controls |
 | `/gc verify` | Verify guild membership with full roster checks |
 | `/gc status` | Show version, unread/retry counts and the current pause reason |
+| `/gc update` or `/gc version` | Open the copyable update link |
 | `/gc scan` | Scan the visible recipes in your own or a linked guild profession |
 | `/gc sync` | Request shared observations; limited to once every 30 seconds |
 | `/gc import` | Queue a pass through eligible unread saved profession links |

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.6.0-test.1
+
+- Add a discreet bottom-right version display, live-release notices, short release summaries and a copyable download link.
+- Separate development and live releases; development builds do not advertise updates to guild members.
+- Group recipes under collapsible categories and add compact name/required-skill sorting controls.
+- Rename the filters to Hide offline and Show my recipes.
+- Refresh recipe tooltips when the list moves under a stationary mouse.
+- Preserve two-way recipe synchronization with 0.5.3.
+
 ## 0.5.3
 
 - Clarify installation instructions and user documentation.

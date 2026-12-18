@@ -1,0 +1,69 @@
+local GC = GuildCraft
+local modes = { "name", "skillAsc", "skillDesc" }
+
+function GC:RecipeSkill(recipe)
+    return self.recipeSkills and self.recipeSkills[recipe.spellID]
+end
+
+function GC:CycleRecipeSort()
+    local current = self.db.recipeSort or "name"
+    for i, mode in ipairs(modes) do
+        if current == mode then self.db.recipeSort = modes[i % #modes + 1]; break end
+    end
+    self.recipeOffset = 0
+    self:RefreshUI()
+end
+
+function GC:RecipeCategory(entry)
+    local name = entry.recipe.category
+    return name and name ~= "" and name or "Other"
+end
+
+function GC:RecipeDisplayList(list)
+    local sorted = {}
+    for _, entry in ipairs(list) do sorted[#sorted + 1] = entry end
+    local mode, grouped = self.db.recipeSort or "name", self.db.groupRecipes ~= false
+    table.sort(sorted, function(a, b)
+        if grouped then
+            local left, right = self:RecipeCategory(a), self:RecipeCategory(b)
+            if left ~= right then return left < right end
+        end
+        if mode == "skillAsc" or mode == "skillDesc" then
+            local left, right = self:RecipeSkill(a.recipe), self:RecipeSkill(b.recipe)
+            if left ~= right then
+                if left == nil then return false end
+                if right == nil then return true end
+                if mode == "skillDesc" then return left > right end
+                return left < right
+            end
+        end
+        local left, right = a.recipe.name:lower(), b.recipe.name:lower()
+        if left ~= right then return left < right end
+        return a.key < b.key
+    end)
+    if not grouped then return sorted end
+    self.db.collapsedRecipes = self.db.collapsedRecipes or {}
+    local rows, header = {}, nil
+    for _, entry in ipairs(sorted) do
+        local category = self:RecipeCategory(entry)
+        if not header or header.category ~= category then
+            local key = (self.selectedProf or "") .. "\031" .. category
+            header = { isHeader = true, category = category, key = key, count = 0,
+                collapsed = self.db.collapsedRecipes[key] and true or false }
+            rows[#rows + 1] = header
+        end
+        header.count = header.count + 1
+        if not header.collapsed then rows[#rows + 1] = entry end
+    end
+    return rows
+end
+
+function GC:MaxRecipeOffset(list)
+    local height, first = 0, #list + 1
+    for i = #list, 1, -1 do
+        height = height + (list[i].isHeader and 26 or 60)
+        if height > 420 then break end
+        first = i
+    end
+    return math.max(0, first - 1)
+end

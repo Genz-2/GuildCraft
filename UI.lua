@@ -73,7 +73,7 @@ local function FramedIcon(parent, size, x, y)
     border:SetTexCoord(0, 0.5625, 0, 0.5625)
     border:SetSize(size * 1.4, size * 1.4)
     border:SetPoint("TOPLEFT", x - size * 0.2, y + size * 0.2)
-    return icon
+    return icon, border
 end
 
 local function Selection(frame, texture, cropped)
@@ -120,10 +120,11 @@ local HELP_PAGES = {
         {"3. Browse the guild", "Choose a profession on Summary or in the left menu, then select a recipe. The right panel shows its item, materials and recorded crafters. Collections are exchanged automatically with online GuildCraft users, at login, after new data and during periodic checks."},
     }},
     { title = "Browsing", sections = {
-        {"Find a recipe or crafter", "Search the selected profession by recipe name, category or crafter. Online only keeps recipes with an online crafter; My recipes keeps those recorded for your current character. These filters do not change Summary totals. Scroll the recipe list or use its arrow buttons."},
+        {"Find a recipe or crafter", "Search by recipe, category or crafter. Hide offline keeps recipes with an online crafter; Show my recipes keeps your recorded recipes. The small list buttons toggle categories and cycle A-Z, skill ascending and skill descending. Click a category heading to collapse it. Unknown skill requirements appear last."},
         {"Items and materials", "Hover an item or reagent for its tooltip; click to inspect it. Shift-click inserts a link into an open chat edit box. View recipe opens the recipe link. Material counts compare requirements with YOUR bags."},
         {"Who can make it?", "The crafter list shows recorded recipe knowledge. Click a crafter to prepare a whisper, which you send yourself. Hover for the source and observation date. Online status comes from the guild roster; Cached means current status is unavailable."},
         {"Read the dates", "Self scan means the crafter scanned their own profession; Link means it was read from a profession link; Cache means older imported data. Recipe knowledge does not verify materials, cooldowns or availability. Known marks recipes recorded for your character."},
+        {"Versions and updates", "Your version is at the bottom right. Hover for release information; click to select the download link and press Ctrl+C. A newer live release learned from another guild collector adds Update available and one chat reminder per version per login. Test builds share recipes but do not advertise updates or show update reminders. /gc update opens the download link too."},
     }},
     { title = "Sharing & links", sections = {
         {"Guildies do not all need the addon", "A guildie can link their profession in guild chat. GuildCraft saves links it sees while you are online. Ordinary item links do not prove that the sender knows a recipe. Messages missed by every collector cannot be recovered."},
@@ -261,7 +262,7 @@ function GC:BuildUI()
     window:SetScript("OnDragStart", function(self) self:StartMoving() end)
     window:SetScript("OnDragStop", function(self) self:StopMovingOrSizing() end)
     window:SetScript("OnShow", function() GC:RefreshUI(); if GuildRoster then GuildRoster() end end)
-    window:SetScript("OnHide", function() GameTooltip:Hide() end)
+    window:SetScript("OnHide", function() GC.hoverRecipeRow = nil; GameTooltip:Hide() end)
     window:SetBackdrop({ bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background",
         edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Border", tile = true, tileSize = 32, edgeSize = 32,
         insets = { left = 11, right = 12, top = 12, bottom = 11 } })
@@ -306,12 +307,12 @@ function GC:BuildUI()
     end)
     window.search:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
     window.search:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
-    local online = ToolbarButton("Online only: off", 130, function()
+    local online = ToolbarButton("Hide offline", 130, function()
         GC.onlineOnly = not GC.onlineOnly; GC.recipeOffset = 0; GC:RefreshUI()
     end)
     window.online = online
     Hint(online, "Filter by online crafters", "Show recipes in the selected profession that have an online guild crafter. This filter does not change the Summary totals.")
-    local mine = ToolbarButton("My recipes: off", 130, function()
+    local mine = ToolbarButton("Show my recipes", 130, function()
         GC.mineOnly = not GC.mineOnly; GC.recipeOffset = 0; GC:RefreshUI()
     end)
     window.mine = mine
@@ -369,12 +370,27 @@ function GC:BuildUI()
     window.professionTitle = Label(window.recipePanel, "", 14, 54, -11, 276, C.accent)
     SingleLine(window.professionTitle, 18)
     window.recipeCount = Label(window.recipePanel, "", 10, 54, -33, 276, C.muted)
-    window.collectionNote = Label(window.recipePanel, "", 9, 13, -56, 320, C.muted)
+    window.collectionNote = SingleLine(Label(window.recipePanel, "", 9, 13, -56, 232, C.muted), 12)
+    window.groupButton = Button(window.recipePanel, "", 24, 21, function()
+        GC.db.groupRecipes = GC.db.groupRecipes == false
+        GC.recipeOffset = 0; GC:RefreshUI()
+    end)
+    window.groupButton:SetPoint("TOPRIGHT", -52, -49)
+    window.groupButton.icon = Icon(window.groupButton, 18, 3, -2)
+    Hint(window.groupButton, "Recipe categories", "Toggle category headings or a flat recipe list. Click a heading to collapse or expand its recipes.")
+    window.sortButton = Button(window.recipePanel, "A-Z", 38, 21, function() GC:CycleRecipeSort() end)
+    window.sortButton:SetPoint("TOPRIGHT", -8, -49)
+    Hint(window.sortButton, "Sort recipes", "Click to cycle: name A-Z, required skill low to high, required skill high to low. Sorting applies within categories; turn categories off to sort the whole list. Unknown requirements are placed last.")
     window.recipePanel:EnableMouseWheel(true)
     window.recipePanel:SetScript("OnMouseWheel", function(_, delta) GC:ScrollRecipes(-delta * 3) end)
-    for i = 1, RECIPE_ROWS do
+    for i = 1, 16 do
         local row = Button(window.recipePanel, "", 330, 57, function(self)
             if not self.entry then return end
+            if self.entry.isHeader then
+                GC.db.collapsedRecipes[self.entry.key] = not GC.db.collapsedRecipes[self.entry.key]
+                GC:RefreshUI()
+                return
+            end
             GC.selectedRecipe = self.entry.key
             if IsShiftKeyDown() then ClickLink(GC:ItemLink(self.entry.recipe.itemID, self.entry.recipe.name) or GC:RecipeLink(self.entry.recipe)) end
             GC:RefreshUI()
@@ -383,7 +399,8 @@ function GC:BuildUI()
         row:SetPoint("TOPLEFT", 8, -76 - (i - 1) * 60)
         row.text:Hide()
         AchievementSurface(row)
-        row.icon = FramedIcon(row, 32, 12, -13)
+        row.icon, row.iconBorder = FramedIcon(row, 32, 12, -13)
+        row.guildCraftRecipeRow = true
         row.name = Label(row, "", 11, 58, -11, 260, C.accent)
         SingleLine(row.name, 14)
         row.meta = Label(row, "", 9, 58, -35, 205, C.muted)
@@ -391,9 +408,13 @@ function GC:BuildUI()
         row.known = Label(row, "", 9, 262, -35, 56, {0.5, 0.8, 0.45})
         row.known:SetJustifyH("RIGHT")
         row:SetScript("OnEnter", function(self)
-            if self.entry then ShowLink(self, GC:ItemLink(self.entry.recipe.itemID, self.entry.recipe.name) or GC:RecipeLink(self.entry.recipe), self.entry.recipe.name) end
+            GC.hoverRecipeRow = self
+            GC:ShowRecipeTooltip(self)
         end)
-        row:SetScript("OnLeave", function() GameTooltip:Hide(); GC:Changed() end)
+        row:SetScript("OnLeave", function(self)
+            if GC.hoverRecipeRow == self then GC.hoverRecipeRow = nil end
+            GameTooltip:Hide()
+        end)
         window.recipeRows[i] = row
     end
     window.empty = Label(window.recipePanel, "", 12, 22, -115, 302, C.muted)
@@ -436,12 +457,20 @@ function GC:BuildUI()
     child.crafterTitle = Label(child, "", 10, 16, -300, 430, C.accent)
     child.crafterNote = Label(child, "Knows the recipe. Materials and cooldowns are not verified.", 9, 16, -316, 430, C.muted)
     self:BuildSummary()
-    window.status = Label(window, "", 10, 20, -648, 1040, C.muted)
+    window.status = SingleLine(Label(window, "", 10, 20, -648, 715, C.muted), 14)
+    window.versionButton = CreateFrame("Button", nil, window)
+    window.versionButton:SetSize(310, 22)
+    window.versionButton:SetPoint("BOTTOMRIGHT", -20, 17)
+    window.versionButton.text = SingleLine(Label(window.versionButton, "", 10, 0, -4, 310, C.muted), 14)
+    window.versionButton.text:SetJustifyH("RIGHT")
+    window.versionButton:SetScript("OnClick", function() GC:ShowUpdateLink() end)
+    window.versionButton:SetScript("OnEnter", function(self) GC:ShowVersionTooltip(self) end)
+    window.versionButton:SetScript("OnLeave", function() GameTooltip:Hide() end)
     self:RefreshUI()
 end
 
 function GC:ScrollRecipes(delta)
-    self.recipeOffset = math.max(0, math.min(math.max(0, #(self.recipeList or {}) - RECIPE_ROWS), (self.recipeOffset or 0) + delta))
+    self.recipeOffset = math.max(0, math.min(self:MaxRecipeOffset(self.recipeDisplayList or {}), (self.recipeOffset or 0) + delta))
     self:RefreshUI()
 end
 
@@ -513,8 +542,14 @@ function GC:RefreshUI()
         if self.showSummary then panel:Hide() else panel:Show() end
     end
     if self.showSummary then w.summaryPanel:Show(); w.search:ClearFocus() else w.summaryPanel:Hide() end
-    w.online.text:SetText(self.onlineOnly and "Online only: on" or "Online only: off")
-    w.mine.text:SetText(self.mineOnly and "My recipes: on" or "My recipes: off")
+    w.online.text:SetText("Hide offline")
+    w.mine.text:SetText("Show my recipes")
+    w.online:SetBackdropBorderColor(unpack(self.onlineOnly and C.accent or C.edge))
+    w.mine:SetBackdropBorderColor(unpack(self.mineOnly and C.accent or C.edge))
+    w.online.text:SetTextColor(unpack(self.onlineOnly and C.accent or {0.9, 0.93, 0.96}))
+    w.mine.text:SetTextColor(unpack(self.mineOnly and C.accent or {0.9, 0.93, 0.96}))
+    w.groupButton.icon:SetTexture("Interface\\Buttons\\UI-" .. (self.db.groupRecipes == false and "Plus" or "Minus") .. "Button-Up")
+    w.sortButton.text:SetText(({ name = "A-Z", skillAsc = "1-9", skillDesc = "9-1" })[self.db.recipeSort or "name"] or "A-Z")
     w.automationStatus:SetText(self.db.autoLinks == false and "Automatic sharing / Link reading paused" or "Automatic sharing and link reading")
     local professions, list = self:GetCatalogue(self.selectedProf, self.query, self.onlineOnly, self.mineOnly)
     local profList = {}
@@ -543,6 +578,7 @@ function GC:RefreshUI()
     end
     w.profSummary:SetText(#profList .. " professions" .. (#profList > PROF_ROWS and " / scroll for more" or ""))
     if self.showSummary then
+        self:RefreshRecipeHover(true)
         self:RefreshSummary(profList)
         self:RefreshStatus()
         return
@@ -553,27 +589,46 @@ function GC:RefreshUI()
     w.professionIcon:SetTexture(profession and profession.icon or self.unknownIcon)
     w.recipeCount:SetText(#list .. " recipes shown  /  " .. (profession and profession.members or 0) .. " crafters")
     w.collectionNote:SetText(own and ("You know " .. self:Count(own.recipes) .. " of " .. self:Count(profession.recipes) .. " shared recipes") or "Recipes recorded by your guild's crafters")
-    self.recipeOffset = math.min(self.recipeOffset or 0, math.max(0, #list - RECIPE_ROWS))
+    local display = self:RecipeDisplayList(list)
+    self.recipeDisplayList = display
+    self.recipeOffset = math.min(self.recipeOffset or 0, self:MaxRecipeOffset(display))
     local chosen
     for _, entry in ipairs(list) do if entry.key == self.selectedRecipe then chosen = entry; break end end
     if not chosen then chosen = list[1]; self.selectedRecipe = chosen and chosen.key end
+    local used, visible, exhausted = 0, 0, false
     for i, row in ipairs(w.recipeRows) do
-        local entry = list[i + self.recipeOffset]
+        local entry = display[i + self.recipeOffset]
+        local height = entry and (entry.isHeader and 26 or 60) or 60
+        if exhausted or used + height > 420 then entry, exhausted = nil, true end
         row.entry = entry
-        if entry then
+        if entry and entry.isHeader then
+            row:Show(); row:SetHeight(23)
+            row.icon:Hide(); row.iconBorder:Hide(); row.meta:Hide(); row.known:Hide()
+            row.name:ClearAllPoints(); row.name:SetPoint("TOPLEFT", 10, -5); row.name:SetWidth(308)
+            row.name:SetText((entry.collapsed and "+ " or "- ") .. entry.category .. " (" .. entry.count .. ")")
+            SelectRow(row, false)
+        elseif entry then
             local online = 0
             for _, crafter in ipairs(entry.crafters) do if self:IsOnline(crafter.name) then online = online + 1 end end
+            row:SetHeight(57); row.icon:Show(); row.iconBorder:Show(); row.meta:Show(); row.known:Show()
+            row.name:ClearAllPoints(); row.name:SetPoint("TOPLEFT", 58, -11); row.name:SetWidth(260)
             row:Show(); row.icon:SetTexture(entry.recipe.icon or self.unknownIcon); row.name:SetText(entry.recipe.name)
-            row.meta:SetText(#entry.crafters .. " crafters  /  " .. online .. " online")
+            local skill = self:RecipeSkill(entry.recipe)
+            row.meta:SetText("Skill " .. (skill or "?") .. "  /  " .. #entry.crafters .. " crafters  /  " .. online .. " online")
             row.known:SetText(own and own.recipes[entry.key] and "Known" or "")
             SelectRow(row, entry == chosen)
         else row:Hide() end
+        if entry then
+            row:ClearAllPoints(); row:SetPoint("TOPLEFT", 8, -76 - used)
+            used, visible = used + height, visible + 1
+        end
     end
     if #list == 0 then
         w.empty:Show()
         w.empty:SetText(#profList == 0 and "Open your professions or let guildies link theirs in guild chat.\n\nGuildCraft reads saved links automatically when the game allows it.\n\nCollections are shared automatically with other addon users." or "No matching recipes yet.\n\nTry another search or turn off the filters.\n\nNew profession links are scanned automatically. Failed attempts are retried later.")
     else w.empty:Hide() end
-    w.page:SetText(#list > 0 and string.format("%d - %d of %d", self.recipeOffset + 1, math.min(#list, self.recipeOffset + RECIPE_ROWS), #list) or "No recipes yet")
+    w.page:SetText(#display > 0 and string.format("%d - %d of %d", self.recipeOffset + 1, self.recipeOffset + visible, #display) or "No recipes yet")
+    self:RefreshRecipeHover(true)
     self:RefreshDetail(chosen)
     self:RefreshStatus()
 end
@@ -695,6 +750,79 @@ function GC:RefreshStatus()
         state = pending .. " unread links. " .. (reason or "Reading automatically. You can keep GuildCraft open.")
     elseif not self.guildName then state = "Personal collection. Join a guild to share professions." end
     self.window.status:SetText(state)
+    local update = self:AvailableUpdate()
+    self.window.versionButton.text:SetText("v" .. self.version .. (update and "  |  Update available" or (self:IsTestBuild() and "  |  Test" or "")))
+    self.window.versionButton.text:SetTextColor(unpack(update and C.accent or C.muted))
+    if GameTooltip:IsOwned(self.window.versionButton) and GameTooltip:IsShown() then
+        self:ShowVersionTooltip(self.window.versionButton)
+    end
+end
+
+function GC:ShowRecipeTooltip(row)
+    local entry = row and row.entry
+    if not entry then return end
+    GameTooltip:ClearLines()
+    if entry.isHeader then
+        GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
+        GameTooltip:AddLine(entry.category, 1, 0.82, 0)
+        GameTooltip:AddLine(entry.count .. " recipes. Click to " .. (entry.collapsed and "expand." or "collapse."), 0.9, 0.9, 0.9)
+        GameTooltip:Show()
+    else
+        ShowLink(row, self:ItemLink(entry.recipe.itemID, entry.recipe.name) or self:RecipeLink(entry.recipe), entry.recipe.name)
+    end
+    self.hoverRecipeKey = entry.key
+end
+
+function GC:RefreshRecipeHover(force)
+    local previous, row = self.hoverRecipeRow, self.hoverRecipeRow
+    if GetMouseFocus then
+        local focus = GetMouseFocus()
+        row = focus and focus.guildCraftRecipeRow and focus or nil
+    end
+    if self.showSummary or not self.window or not self.window:IsShown() or not row or not row:IsShown() or not row.entry then
+        if previous and GameTooltip:IsOwned(previous) then GameTooltip:Hide() end
+        self.hoverRecipeRow, self.hoverRecipeKey = nil, nil
+        return
+    end
+    self.hoverRecipeRow = row
+    if force or row ~= previous or self.hoverRecipeKey ~= row.entry.key then self:ShowRecipeTooltip(row) end
+end
+
+function GC:ShowVersionTooltip(button)
+    GameTooltip:SetOwner(button, "ANCHOR_TOP")
+    GameTooltip:ClearLines()
+    GameTooltip:AddLine("GuildCraft " .. self.version .. (self:IsTestBuild() and " (Test)" or " (Live)"), 1, 0.82, 0)
+    local update = self:AvailableUpdate()
+    if update then
+        GameTooltip:AddLine("Update available: " .. update.version, 1, 0.82, 0)
+        GameTooltip:AddLine(update.notes, 0.9, 0.9, 0.9, true)
+    elseif self:IsTestBuild() then
+        GameTooltip:AddLine("This build does not advertise an update to guild members.", 0.8, 0.8, 0.8, true)
+        GameTooltip:AddLine(self.releaseNotes, 0.9, 0.9, 0.9, true)
+    else GameTooltip:AddLine(self.releaseNotes, 0.9, 0.9, 0.9, true) end
+    GameTooltip:AddLine("Click to copy the download link.", 0.7, 0.8, 0.8)
+    GameTooltip:Show()
+end
+
+function GC:ShowUpdateLink()
+    if not self.updateWindow then
+        local window = CreateFrame("Frame", "GuildCraftUpdateWindow", UIParent)
+        self.updateWindow = window
+        window:SetSize(620, 150); window:SetPoint("CENTER"); window:SetFrameStrata("FULLSCREEN_DIALOG")
+        window:SetClampedToScreen(true); window:EnableMouse(true); Box(window)
+        Label(window, "GuildCraft download", 16, 18, -16, 570, C.accent)
+        Label(window, "Press Ctrl+C to copy the link, then paste it into your browser.", 11, 18, -47, 580, C.muted)
+        window.link = CreateFrame("EditBox", nil, window)
+        window.link:SetSize(580, 26); window.link:SetPoint("TOPLEFT", 18, -70)
+        window.link:SetFontObject(GameFontHighlightSmall); window.link:SetAutoFocus(false)
+        window.link:SetTextInsets(8, 8, 2, 2); Box(window.link)
+        window.link:SetScript("OnEscapePressed", function() window:Hide() end)
+        local close = Button(window, "Close", 90, 24, function() window:Hide() end)
+        close:SetPoint("BOTTOMRIGHT", -18, 12)
+        UISpecialFrames[#UISpecialFrames + 1] = "GuildCraftUpdateWindow"
+    end
+    self.updateWindow:Show(); self.updateWindow.link:SetText(self.updateURL)
+    self.updateWindow.link:SetFocus(); self.updateWindow.link:HighlightText()
 end
 
 function GC:Toggle()

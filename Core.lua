@@ -1,4 +1,4 @@
-GuildCraft = { version = "0.5.3", prefix = "GuildCraft2", roster = {}, peers = {} }
+GuildCraft = { version = "0.6.0-test.1", prefix = "GuildCraft2", roster = {}, peers = {} }
 local GC = GuildCraft
 local UNKNOWN_ICON = "Interface\\Icons\\INV_Misc_QuestionMark"
 GC.unknownIcon = UNKNOWN_ICON
@@ -234,6 +234,7 @@ function GC:Initialize()
     if RegisterAddonMessagePrefix then RegisterAddonMessagePrefix(self.prefix) end
     self:CreateMinimapButton()
     self:InstallLinkHook()
+    self:InitializeVersions()
     self:Print("Ready. Click the minimap book or type /gc. The ? button opens the guide.")
 end
 
@@ -271,6 +272,7 @@ GC.events:SetScript("OnUpdate", function(_, elapsed)
     if GC.scanAt and now >= GC.scanAt then GC.scanAt = nil; GC:Scan() end
     GC:SyncTick(now, elapsed)
     GC:ExportTick(now)
+    GC:VersionTick(now)
     GC.uiElapsed = (GC.uiElapsed or 0) + elapsed
     if GC.uiElapsed >= 0.3 then
         GC.uiElapsed = 0
@@ -278,6 +280,7 @@ GC.events:SetScript("OnUpdate", function(_, elapsed)
         if GC.window and GC.window:IsShown() then
             if GC.dirty then GC.dirty = false; GC:RefreshUI() end
             GC:RefreshStatus()
+            GC:RefreshRecipeHover()
         end
     end
 end)
@@ -289,6 +292,7 @@ SlashCmdList.GUILDCRAFT = function(message)
     elseif message == "characters" then GC:ToggleCharacters()
     elseif message == "verify" then GC:VerifyGuildMembers()
     elseif message == "status" then GC:PrintCaptureStatus()
+    elseif message == "update" or message == "version" then GC:ShowUpdateLink()
     elseif message == "help" or message == "?" then GC:ShowHelp()
     elseif message == "scan" then GC:Scan(true)
     elseif message == "import" then GC:ImportNextLink(true)

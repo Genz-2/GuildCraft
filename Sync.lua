@@ -49,6 +49,7 @@ function GC:RequestSync(quiet)
     self.autoSyncAt = now + 300 + math.random(0, 60)
     self:Queue("Q", "GUILD")
     self:Announce()
+    self:AnnounceVersion()
     if GuildRoster then GuildRoster() end
     if not quiet then self:Print("Requested saved guild observations, including data collected by other players. Large collections take a few minutes.") end
 end
@@ -106,8 +107,14 @@ function GC:Receive(prefix, message, channel, sender)
         return
     end
     local f = self:ReadFields(message)
-    if command == "Q" and channel == "GUILD" and #f == 1 then
+    if command == "V" then
+        self:ReceiveVersion(f, channel)
+    elseif command == "Q" and channel == "GUILD" and #f == 1 then
         self.announceAt = self.announceAt or (now + 1 + math.random() * 4)
+        if not self.versionReplyAt or now - self.versionReplyAt > 30 then
+            self.versionReplyAt = now
+            self:AnnounceVersion()
+        end
     elseif command == "H" and channel == "GUILD" and (#f - 1) % 3 == 0 then
         for i = 2, #f, 3 do
             local id, stamp, hash = f[i], tonumber(f[i + 1]), f[i + 2]

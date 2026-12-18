@@ -10,16 +10,16 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def build(output, tag=None):
     toc = (ROOT / 'GuildCraft.toc').read_text(encoding='utf-8-sig')
-    match = re.search(r'^## Version: (\d+\.\d+\.\d+)\s*$', toc, re.MULTILINE)
+    match = re.search(r'^## Version: (\d+\.\d+\.\d+(?:-test\.\d+)?)\s*$', toc, re.MULTILINE)
     if not match:
-        raise ValueError('The TOC must contain a numeric release version')
+        raise ValueError('The TOC must contain a release version or a numbered test build')
     version = match.group(1)
     if tag and tag != 'v' + version:
         raise ValueError('Release tag does not match the TOC version')
     core = (ROOT / 'Core.lua').read_text(encoding='utf-8-sig')
     if not re.search(r'\bversion\s*=\s*"' + re.escape(version) + '"', core):
         raise ValueError('Core.lua and the TOC have different versions')
-    files = ['GuildCraft.toc', 'README.md', 'CHANGELOG.md', 'docs/BRIDGE_API.md',
+    files = ['GuildCraft.toc', 'README.md', 'CHANGELOG.md', 'docs/BRIDGE_API.md', 'docs/RECIPE_SKILLS.md',
              'tools/export_savedvariables.py']
     files.extend(line.strip() for line in toc.splitlines() if line.strip().endswith('.lua'))
     for name in files:

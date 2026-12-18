@@ -3,6 +3,8 @@ from pathlib import Path
 import sys
 import unittest
 import json
+import subprocess
+from functools import lru_cache
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT.parents[2] / '.guildcraft-test-runtime'))
@@ -41,6 +43,7 @@ function methods:GetStringHeight() return math.max(12,math.ceil(#self:GetText()/
 function methods:SetVerticalScroll(n) self.scroll=n end
 function methods:SetScrollChild(c) self.child=c end
 function methods:SetOwner(o) self.owner=o end
+function methods:IsOwned(o) return self.owner==o end
 function methods:SetHyperlink(l) self.link=l end
 function methods:AddLine(t) self.lines=self.lines or {}; self.lines[#self.lines+1]=t end
 function methods:ClearLines() self.lines={} end
@@ -48,7 +51,7 @@ local function noOp() end
 for _,name in ipairs({'SetBackdrop','SetBackdropColor','SetBackdropBorderColor','SetFont','SetFontObject','SetTextColor',
  'SetJustifyH','SetTexCoord','SetAlpha','SetScale','SetFrameStrata','SetClampedToScreen','EnableMouse','EnableMouseWheel',
  'SetMovable','RegisterForDrag','StartMoving','StopMovingOrSizing','SetTextInsets','SetAutoFocus','SetMaxLetters',
- 'ClearFocus','SetWordWrap','SetNonSpaceWrap','SetFrameLevel','RegisterForClicks'}) do methods[name]=noOp end
+ 'ClearFocus','SetFocus','HighlightText','SetWordWrap','SetNonSpaceWrap','SetFrameLevel','RegisterForClicks'}) do methods[name]=noOp end
 function CreateFrame(kind,name,parent,template)
  local f=setmetatable({kind=kind,name=name,parent=parent,template=template,scripts={},events={},shown=true},{__index=methods})
  frames[#frames+1]=f; if name then _G[name]=f end; return f
@@ -60,6 +63,7 @@ function methods:GetHighlightTexture() return self.highlight end
 UIParent=CreateFrame('Frame'); UIParent:SetSize(1920,1080)
 Minimap=CreateFrame('Frame','Minimap',UIParent); Minimap:SetSize(140,140)
 function GetCursorPosition() return 180,100 end
+function GetMouseFocus() return mouseFocus end
 GameTooltip=CreateFrame('GameTooltip')
 GameFontHighlightSmall={}; UISpecialFrames={}; SlashCmdList={}; RAID_CLASS_COLORS={MAGE={r=.4,g=.7,b=1}}
 DEFAULT_CHAT_FRAME={AddMessage=function(_,t) prints[#prints+1]=t end}
@@ -140,13 +144,19 @@ function GetTradeSkillReagentItemLink(i,j) if uncached then return nil end; retu
 '''
 
 
-def client(name='Alice', scan=False, before_login=None):
+@lru_cache(maxsize=None)
+def legacy_source(name):
+    return subprocess.check_output(['git', '-C', str(ROOT), 'show', 'v0.5.3:' + name]).decode('utf-8-sig')
+
+
+def client(name='Alice', scan=False, before_login=None, legacy=False):
     runtime = LuaRuntime(unpack_returned_tuples=True)
     runtime.execute(MOCK)
     runtime.globals().player = name
-    for source in (ROOT / 'GuildCraft.toc').read_text(encoding='utf-8').splitlines():
+    read = legacy_source if legacy else lambda name: (ROOT / name).read_text(encoding='utf-8')
+    for source in read('GuildCraft.toc').splitlines():
         if source.endswith('.lua'):
-            runtime.execute((ROOT / source).read_text(encoding='utf-8'), name=source)
+            runtime.execute(read(source), name=source)
     if before_login:
         runtime.execute(before_login)
     runtime.execute('GuildCraft:Initialize(); GuildCraft:UpdateRoster()')
@@ -179,15 +189,124 @@ def network(clients, steps=140, start=0, drop=None):
     return packets
 
 
-def relog(lua):
+def relog(lua, before_login=None):
     """Reload code while preserving SavedVariables, as a later login does."""
     for line in (ROOT / 'GuildCraft.toc').read_text(encoding='utf-8').splitlines():
         if line.endswith('.lua'):
             lua.execute((ROOT / line).read_text(encoding='utf-8'), name=line)
+    if before_login:
+        lua.execute(before_login)
     lua.execute('GuildCraft:Initialize(); GuildCraft:UpdateRoster()')
 
 
 class GuildCraftTests(unittest.TestCase):
+    def test_unmodified_053_exchanges_recipes_with_new_build_in_both_directions(self):
+        old = client('Alice', scan=True, legacy=True)
+        new = client('Bob', scan=True, before_login="GuildCraft.version='0.6.0'")
+        old.execute("assert(GuildCraft.version=='0.5.3')")
+        new.execute("GuildCraft.character.professions['2259'].recipes.s2330.name='From new client'; GuildCraft:PublishProfession(player,'2259',GuildCraft.character.professions['2259'],'self')")
+        packets = network({'Alice': old, 'Bob': new})
+        self.assertTrue(any(message.startswith('V~') for _, message in packets))
+        old.execute("assert(GuildCraft.members.Bob.professions['2259'].recipes.s2330.name=='From new client')")
+        new.execute("assert(GuildCraft.members.Alice.professions['2259'].recipes.s2330.category=='Potions')")
+        old.execute("GuildCraft:ResetMine()")
+        network({'Alice': old, 'Bob': new}, start=140)
+        new.execute("assert(not GuildCraft.members.Alice or not GuildCraft.members.Alice.professions['2259'])")
+
+    def test_test_build_never_advertises_updates_but_keeps_recipe_sync(self):
+        live = client('Alice', scan=True, before_login="GuildCraft.version='0.6.0'")
+        preview = client('Bob', scan=True, before_login="GuildCraft.version='9.0.0-test.1'")
+        preview.execute("GuildCraft.db.latestRelease={version='9.0.0',notes='Cached release'}")
+        packets = network({'Alice': live, 'Bob': preview})
+        self.assertFalse(any(who == 'Bob' and message.startswith('V~') for who, message in packets))
+        for lua in (live, preview):
+            lua.execute("GuildCraft:VersionTick(1000); assert(not GuildCraft:AvailableUpdate())")
+        live.execute("assert(GuildCraft.members.Bob.professions['2259'].recipes.s2330)")
+        preview.execute("assert(GuildCraft.members.Alice.professions['2259'].recipes.s2330)")
+
+    def test_release_notice_once_per_version_per_login_and_numeric_comparison(self):
+        lua = client(before_login="GuildCraft.version='0.6.9'")
+        lua.execute('''
+        local g=GuildCraft; prints={}
+        g:Receive(g.prefix,g:Fields('V',1,'0.6.10','New sorting and categories.'),'GUILD','Bob')
+        g:VersionTick(3); assert(#prints==1 and g:AvailableUpdate().version=='0.6.10')
+        for i=1,5 do
+            g:Receive(g.prefix,g:Fields('V',1,'0.6.10','New sorting and categories.'),'GUILD','Bob')
+            g:VersionTick(30+i)
+        end
+        assert(#prints==1,'repeated broadcasts must stay quiet')
+        for _,bad in ipairs({'0.6.11-test.1','0.06.11','9999.1.1','1.2','1.2.3.4'}) do
+            g:Receive(g.prefix,g:Fields('V',1,bad,'Invalid'),'GUILD','Bob')
+        end
+        g:Receive(g.prefix,g:Fields('V',1,'0.7.0','Injected |Hlink'),'GUILD','Bob')
+        g:Receive(g.prefix,g:Fields('V',1,'0.7.0','Private notice'),'WHISPER','Bob')
+        assert(g:AvailableUpdate().version=='0.6.10')
+        ''')
+        relog(lua, before_login="GuildCraft.version='0.6.9'; prints={}")
+        lua.execute("GuildCraft:VersionTick(100); assert(#prints==2 and prints[2]:find('0.6.10',1,true))")
+
+    def test_category_headers_collapse_and_skill_sort_unknown_last(self):
+        lua = client()
+        lua.execute('''
+        local g=GuildCraft; g.selectedProf='2259'
+        local list={
+          {key='unknown',recipe={name='Alpha',category='Potions',spellID=999999}},
+          {key='high',recipe={name='Elixir',category='Potions',spellID=17573}},
+          {key='low',recipe={name='Potion',category='Potions',spellID=2330}},
+          {key='other',recipe={name='Other',category='',spellID=0}}
+        }
+        g.db.groupRecipes=false; g.db.recipeSort='skillAsc'
+        local rows=g:RecipeDisplayList(list)
+        assert(rows[1].key=='low' and rows[2].key=='high' and rows[3].key=='unknown' and rows[4].key=='other')
+        g.db.recipeSort='skillDesc'; rows=g:RecipeDisplayList(list)
+        assert(rows[1].key=='high' and rows[2].key=='low' and rows[3].key=='unknown')
+        g.db.groupRecipes=true; rows=g:RecipeDisplayList(list)
+        assert(rows[1].isHeader and rows[1].category=='Other')
+        assert(rows[3].isHeader and rows[3].category=='Potions' and rows[3].count==3)
+        g.db.collapsedRecipes[rows[3].key]=true; rows=g:RecipeDisplayList(list)
+        assert(#rows==3 and rows[3].collapsed)
+        assert(list[1].key=='unknown','view sorting must not mutate record order or wire data')
+        ''')
+
+    def test_stationary_mouse_tooltip_follows_scrolling_sorting_and_hidden_rows(self):
+        lua = client(scan=True)
+        lua.execute('''
+        local g=GuildCraft; local prof=g.character.professions['2259']
+        local prototype=g:Copy(prof.recipes.s2330); prof.recipes={}
+        for i=1,20 do
+            local r=g:Copy(prototype); r.name=string.format('Recipe %02d',i); r.itemID=1000+i
+            r.spellID=i==1 and 2330 or 17573; prof.recipes['r'..i]=r
+        end
+        g.db.groupRecipes=false; g:Toggle(); g:SelectProfession('2259')
+        local row=g.window.recipeRows[1]; mouseFocus=row; row.scripts.OnEnter(row)
+        local original=GameTooltip.link
+        g:ScrollRecipes(3)
+        assert(GameTooltip.link~=original and GameTooltip.link:find('item:1004',1,true))
+        g.db.recipeSort='skillDesc'; g.recipeOffset=0; g:RefreshUI()
+        assert(GameTooltip.link:find('item:1002',1,true),'sorting must refresh without another OnEnter')
+        g.query='absent'; g:RefreshUI(); assert(not GameTooltip:IsShown() and not g.hoverRecipeRow)
+        g.query=''; g.db.groupRecipes=true; g:RefreshUI()
+        mouseFocus=g.window.recipeRows[1]; g:RefreshRecipeHover(true)
+        assert(GameTooltip.lines[1]=='Potions','a category heading must replace the old item tooltip')
+        g.showSummary=true; g:RefreshUI(); assert(not GameTooltip:IsShown())
+        ''')
+
+    def test_version_footer_copy_link_and_filter_labels(self):
+        lua = client(scan=True, before_login="GuildCraft.version='0.6.0'")
+        lua.execute('''
+        local g=GuildCraft; g:Toggle()
+        assert(g.window.online.text:GetText()=='Hide offline')
+        assert(g.window.mine.text:GetText()=='Show my recipes')
+        g.window.online.scripts.OnClick(); assert(g.onlineOnly)
+        g.window.mine.scripts.OnClick(); assert(g.mineOnly)
+        g:Receive(g.prefix,g:Fields('V',1,'0.6.1','Improved browsing.'),'GUILD','Bob')
+        g:RefreshStatus(); assert(g.window.versionButton.text:GetText():find('Update available',1,true))
+        g.window.versionButton.scripts.OnEnter(g.window.versionButton)
+        assert(GameTooltip.lines[3]=='Improved browsing.')
+        g.window.versionButton.scripts.OnClick()
+        assert(g.updateWindow:IsShown() and g.updateWindow.link:GetText()=='https://github.com/Genz-2/GuildCraft/releases/latest')
+        ''')
+
     def test_auto_queue_uses_original_links_when_link_api_returns_invalid_local_data(self):
         lua = client(before_login="skillLines={}")
         lua.execute('''
