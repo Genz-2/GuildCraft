@@ -54,6 +54,28 @@ function GC:InstallLinkHook()
     self.linkHookInstalled = true
 end
 
+function GC:WatchCaptureTooltip(job)
+    local tooltip = ItemRefTooltip
+    if not tooltip or not tooltip.SetHyperlink or not hooksecurefunc then return end
+    job.tooltip, job.tooltipWasShown = tooltip, tooltip:IsShown()
+    if self.captureTooltipFrame == tooltip then return end
+    hooksecurefunc(tooltip, "SetHyperlink", function(frame, link)
+        local active = GC.importJob
+        if active and active.tooltip == frame then active.tooltipLink = link end
+    end)
+    self.captureTooltipFrame = tooltip
+end
+
+function GC:ClearCaptureTooltip(job)
+    -- SetItemRef shows ItemRefTooltip before handing a trade link to the client.
+    -- Only remove that exact automatic link, never an existing or later user tooltip.
+    if not job or not job.tooltip or job.tooltipWasShown or job.tooltipLink ~= job.entry.raw
+        or not job.view or self.openedTradeLink ~= job.view then return end
+    if job.tooltip:IsShown() then
+        if HideUIPanel then HideUIPanel(job.tooltip) else job.tooltip:Hide() end
+    end
+end
+
 function GC:CaptureOwnsView(job)
     if not job.view or self.openedTradeLink ~= job.view or job.view.context ~= self.contextKey
         or not self.tradeOpen then return false end
@@ -255,6 +277,7 @@ function GC:CancelCapture()
     local job = self.importJob
     if not job then return end
     local ownsView = self:CaptureOwnsView(job)
+    self:ClearCaptureTooltip(job)
     self.importJob = nil
     self.captureRetryAt = self.captureRetryAt or {}
     if job.entry.state == "scanned" then self.captureRetryAt[job.id] = nil
@@ -364,8 +387,10 @@ function GC:ImportNextLink(manual)
     local name = GetSpellInfo(parsed.spell) or "Profession"
     local link = "|cffffd000|H" .. chosen.raw .. "|h[" .. name .. "]|h|r"
     self:TrackOpenedLink(chosen.raw)
+    self:WatchCaptureTooltip(self.importJob)
     local opened = SetItemRef and pcall(SetItemRef, chosen.raw, link, "LeftButton")
     self.importJob.view = self.openedTradeLink
+    self:ClearCaptureTooltip(self.importJob)
     if not opened then chosen.state = "failed"; self:CancelCapture() end
     self:Changed()
 end
@@ -381,6 +406,7 @@ function GC:CaptureTick(now)
         return
     end
     if job.context ~= self.contextKey then self:CancelCapture(); return end
+    self:ClearCaptureTooltip(job)
     if Busy() then job.pausedAt = job.pausedAt or now; return end
     if self:CaptureActivityReason() then self:CancelCapture(); return end
     if job.pausedAt then job.deadline = job.deadline + now - job.pausedAt; job.pausedAt = nil end

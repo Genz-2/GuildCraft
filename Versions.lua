@@ -1,6 +1,6 @@
 local GC = GuildCraft
 GC.updateURL = "https://github.com/Genz-2/GuildCraft/releases/latest"
-GC.releaseNotes = "Background link reading waits for movement and other windows. Unchanged missing lists avoid repeat work and transfers; catalogue loading stays on demand."
+GC.releaseNotes = "Close profession-rank tooltips created by automatic link reading, preserve manual item links, and prevent the scanner from blocking on its own tooltip."
 
 local function Stable(value)
     if type(value) ~= "string" or #value > 24 then return end

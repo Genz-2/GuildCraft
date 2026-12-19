@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.8.2
+
+- Close the exact ItemRefTooltip created by automatic profession-link reading, including failed opening attempts.
+- Preserve pre-existing item tooltips and later manual item or profession links.
+- Prevent the scanner's own tooltip from triggering 0.8.1's interaction pause and cancelling its import.
+- Keep original rank links such as Artisan Enchanting (13920), while storing recipes under the base profession (7411).
+
 ## 0.8.1
 
 - Keep link reading in the background, but wait for movement, typing, mouse interaction, bags and other game windows, followed by three quiet seconds.

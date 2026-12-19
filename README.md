@@ -42,7 +42,7 @@ Then use `/reload` in game. The public HTTPS clone does not require a GitHub acc
 
 ## Compatibility
 
-For **WoW 3.3.5 / Epoch Reborn**, Interface **30300**. Version **0.8.1** keeps the existing recipe protocol and exchanges recipes with **0.5.3, 0.6.0, 0.6.1, 0.7.0 and 0.8.0**. Shared missing lists require **0.8.0 or later** at both ends. The 0.3.x/0.4.x observation format is retained. Your character can read guild members' profession links and receive shared recipes without having any professions of its own.
+For **WoW 3.3.5 / Epoch Reborn**, Interface **30300**. Version **0.8.2** keeps the existing recipe protocol and exchanges recipes with **0.5.3, 0.6.0, 0.6.1, 0.7.0, 0.8.0 and 0.8.1**. Shared missing lists require **0.8.0 or later** at both ends. The 0.3.x/0.4.x observation format is retained. Your character can read guild members' profession links and receive shared recipes without having any professions of its own.
 
 A character in a different guild starts with that guild's own collection. Data is collected from visible professions, guild-chat links and other online collectors; it is not copied from another guild.
 
@@ -55,6 +55,8 @@ A character in a different guild starts with that guild's own collection. Data i
 5. GuildCraft automatically exchanges saved collections with other online GuildCraft users at login and after changes. A background check every 5-6 minutes recovers missed updates, deferring while transfers are busy. Collections remain available after their original crafters go offline. No sync button is required.
 
 The addon listens to **guild chat**, not officer chat, whispers or public channels. It cannot retrieve messages sent while no collector was online. An ordinary item link does not establish that its poster can craft the item. Forwarded profession links are attributed to the owner reported by the game, not automatically to the person who posted them.
+
+Automatic link reading also closes the exact profession tooltip created by that operation. Existing item tooltips and later manual link clicks are preserved. Rank IDs in profession links are valid: for example, an Artisan Enchanting link can use 13920 while GuildCraft stores Enchanting under its base ID 7411. A reader does not need to learn that profession rank.
 
 Failed links are retried automatically after increasing delays: **30 seconds, 2 minutes, 10 minutes, then every 30 minutes** while online. Untried links take priority so a failed link does not hold up the others. The footer shows any pause or retry delay. Automatically opened views are closed after scanning; a profession you switch to yourself is left open. `/gc import` optionally queues an immediate retry pass, while `/gc autolinks off` pauses reading and `/gc autolinks on` resumes it. These commands are only needed for troubleshooting. A link may remain unread if the server cannot resolve it, its owner cannot be identified as a guild member, or the client does not expose the necessary data.
 

@@ -96,9 +96,10 @@ function GetTradeskillRepeatCount() return repeatCount end
 function UnitCastingInfo() return casting and 'Crafting' or nil end
 function UnitChannelInfo() return channeling and 'Channeling' or nil end
 function GetTradeSkillListLink() return activeLink end
-function hooksecurefunc(name, callback)
- local original=_G[name]
- _G[name]=function(...) local result={original(...)}; callback(...); return unpack(result) end
+function hooksecurefunc(target, name, callback)
+ if type(target)=='string' then callback,name,target=name,target,_G end
+ local original=target[name]
+ target[name]=function(...) local result={original(...)}; callback(...); return unpack(result) end
 end
 function SetItemRef(raw)
  if raw:match('^trade:') then
@@ -177,6 +178,16 @@ function PrepareCatalogue()
         if not GuildCraft.catalogueJob then break end
     end
     assert(GuildCraft.recipeCatalogue, GuildCraft.catalogueError)
+end
+'''
+
+ITEMREF_FIXTURE = r'''
+-- FrameXML's SetItemRef shows ItemRefTooltip before SetHyperlink handles the link.
+ItemRefTooltip=CreateFrame('GameTooltip','ItemRefTooltip'); ItemRefTooltip:Hide()
+local open=SetItemRef
+function SetItemRef(raw,...)
+    ItemRefTooltip:Show(); ItemRefTooltip:SetHyperlink(raw)
+    open(raw,...)
 end
 '''
 
@@ -795,6 +806,58 @@ class GuildCraftTests(unittest.TestCase):
         local old=GetSpellInfo
         function GetSpellInfo(id) if id==7411 or id==13920 then return 'Verzauberkunst',nil,'icon' end; return old(id) end
         assert(g:LinkedProfession(g:ParseTradeLink('trade:13920:300:300:D4:BBBB'))=='7411','localized names resolve too')
+        ''')
+
+    def test_artisan_link_cleans_automatic_itemref_tooltip_without_own_professions(self):
+        for level in (1,80):
+            with self.subTest(level=level):
+                lua=client(before_login="skillLines={}; profession='Enchanting'")
+                lua.execute(ITEMREF_FIXTURE)
+                lua.globals().level=level
+                lua.execute('''
+                local g=GuildCraft; local oldSpell=GetSpellInfo
+                function UnitLevel() return level end
+                function GetSpellInfo(id) if id==13920 then return 'Enchanting','Artisan','icon' end; return oldSpell(id) end
+                function GetTradeSkillListLink() return 'trade:13920:1268:0:9710:AAAA' end
+                local raw='trade:13920:300:300:D4:AAAA'
+                g:CaptureChat('|H'..raw..'|h[Enchanting]|h','Dave',nil,nil,nil,nil,nil,nil,nil,nil,nil,'0xD4')
+                clock=1; g:CaptureTick(clock)
+                assert(g.importJob and g.importJob.entry.raw==raw,'retain the original Artisan trade link')
+                assert(not ItemRefTooltip:IsShown(),'automatic rank tooltips must not remain visible')
+                for t=2,8 do clock=t; g:CaptureTick(clock) end
+                assert(g:CaptureQueueCounts()==0 and #openedLinks==1 and not ItemRefTooltip:IsShown())
+                assert(g.members.Dave.professions['7411'] and not g.members.Dave.professions['13920'])
+                assert(not next(g.character.professions),'viewing Artisan links does not need or grant a profession')
+                ''')
+
+    def test_capture_tooltip_cleanup_preserves_existing_and_new_manual_links(self):
+        lua=client()
+        lua.execute(ITEMREF_FIXTURE)
+        lua.execute('''
+        local g=GuildCraft
+        g:CaptureChat('|Htrade:2259:300:300:D4:AAAA|h[Alchemy]|h','Dave',nil,nil,nil,nil,nil,nil,nil,nil,nil,'0xD4')
+        SetItemRef('item:118'); clock=1; g:CaptureTick(clock)
+        assert(not g.importJob and ItemRefTooltip:IsShown() and ItemRefTooltip.link=='item:118')
+        ItemRefTooltip:Hide()
+        for t=2,5 do clock=t; g:CaptureTick(clock) end
+        assert(g.importJob and not ItemRefTooltip:IsShown())
+        SetItemRef('item:858'); clock=6; g:CaptureTick(clock)
+        assert(not g.importJob and ItemRefTooltip:IsShown() and ItemRefTooltip.link=='item:858','a user item link is not owned by the scanner')
+        ItemRefTooltip:Hide(); clock=40; g:CaptureTick(clock); assert(g.importJob)
+        SetItemRef('trade:2259:300:300:E5:BBBB'); local closed=closeCount
+        clock=41; g:CaptureTick(clock)
+        assert(not g.importJob and ItemRefTooltip:IsShown() and closeCount==closed,'manual profession links keep their tooltip and view')
+        ''')
+
+    def test_failed_trade_open_clears_only_the_automatic_rank_tooltip(self):
+        lua=client()
+        lua.execute('''
+        ItemRefTooltip=CreateFrame('GameTooltip','ItemRefTooltip'); ItemRefTooltip:Hide()
+        function SetItemRef(raw) ItemRefTooltip:Show(); ItemRefTooltip:SetHyperlink(raw); error('trade link cannot be opened') end
+        local g=GuildCraft
+        g:CaptureChat('|Htrade:2259:300:300:D4:AAAA|h[Alchemy]|h','Dave',nil,nil,nil,nil,nil,nil,nil,nil,nil,'0xD4')
+        clock=1; g:CaptureTick(clock)
+        assert(not g.importJob and not ItemRefTooltip:IsShown() and closeCount==0)
         ''')
 
     def test_two_characters_in_different_guilds_collect_and_retain_separate_directories(self):
