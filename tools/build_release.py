@@ -19,7 +19,7 @@ def build(output, tag=None):
     core = (ROOT / 'Core.lua').read_text(encoding='utf-8-sig')
     if not re.search(r'\bversion\s*=\s*"' + re.escape(version) + '"', core):
         raise ValueError('Core.lua and the TOC have different versions')
-    files = ['GuildCraft.toc', 'README.md', 'CHANGELOG.md', 'docs/BRIDGE_API.md', 'docs/RECIPE_SKILLS.md',
+    files = ['GuildCraft.toc', 'README.md', 'CHANGELOG.md', 'docs/BRIDGE_API.md', 'docs/RECIPE_SKILLS.md', 'docs/LOOTCODEX.md',
              'tools/export_savedvariables.py']
     files.extend(line.strip() for line in toc.splitlines() if line.strip().endswith('.lua'))
     for name in files:

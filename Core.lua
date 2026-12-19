@@ -1,4 +1,4 @@
-GuildCraft = { version = "0.6.1", prefix = "GuildCraft2", roster = {}, peers = {} }
+GuildCraft = { version = "0.7.0", prefix = "GuildCraft2", roster = {}, peers = {} }
 local GC = GuildCraft
 local UNKNOWN_ICON = "Interface\\Icons\\INV_Misc_QuestionMark"
 GC.unknownIcon = UNKNOWN_ICON
@@ -170,6 +170,16 @@ function GC:ProfessionOrder(key)
     return professionOrder[tostring(key)]
 end
 
+function GC:RecipeMatches(entry, query)
+    local parts = { entry.recipe.name or "", entry.recipe.category or "", entry.profName or "", entry.recipe.recipeItemName or "" }
+    for _, crafter in ipairs(entry.crafters or {}) do parts[#parts + 1] = crafter.name end
+    local haystack = table.concat(parts, " "):lower()
+    for word in (query or ""):lower():gmatch("%S+") do
+        if not haystack:find(word, 1, true) then return false end
+    end
+    return true
+end
+
 function GC:GetCatalogue(profName, query, onlineOnly, mineOnly)
     local professions, recipes = {}, {}
     query = (query or ""):lower()
@@ -184,9 +194,10 @@ function GC:GetCatalogue(profName, query, onlineOnly, mineOnly)
             summary.members = summary.members + 1
             for recipeKey, r in pairs(prof.recipes) do
                 summary.recipes[recipeKey] = true
-                if key == profName and (not onlineOnly or self:IsOnline(name)) and (not mineOnly or name == self.player) then
-                    local entry = recipes[recipeKey]
-                    if not entry then entry = { key = recipeKey, recipe = r, crafters = {}, scanned = 0 }; recipes[recipeKey] = entry end
+                if (key == profName or profName == "all") and (not onlineOnly or self:IsOnline(name)) and (not mineOnly or name == self.player) then
+                    local identity = profName == "all" and (key .. ":" .. recipeKey) or recipeKey
+                    local entry = recipes[identity]
+                    if not entry then entry = { key = identity, recipeKey = recipeKey, profKey = key, profName = prof.name, recipe = r, crafters = {}, scanned = 0 }; recipes[identity] = entry end
                     if (prof.scanned or 0) >= entry.scanned then entry.recipe, entry.scanned = r, prof.scanned or 0 end
                     entry.crafters[#entry.crafters + 1] = { name = name, rank = prof.rank, maxRank = prof.maxRank,
                         scanned = r.observedAt or prof.scanned, source = r.source or prof.source or "self",
@@ -198,12 +209,7 @@ function GC:GetCatalogue(profName, query, onlineOnly, mineOnly)
     end
     local list = {}
     for _, entry in pairs(recipes) do
-        local r, names = entry.recipe, {}
-        for _, crafter in ipairs(entry.crafters) do names[#names + 1] = crafter.name end
-        local haystack = (r.name .. " " .. (r.category or "") .. " " .. table.concat(names, " ")):lower()
-        local matches = true
-        for word in query:gmatch("%S+") do if not haystack:find(word, 1, true) then matches = false end end
-        if matches then
+        if self:RecipeMatches(entry, query) then
             table.sort(entry.crafters, function(a, b)
                 if self:IsOnline(a.name) ~= self:IsOnline(b.name) then return self:IsOnline(a.name) end
                 return a.name < b.name

@@ -42,7 +42,7 @@ Then use `/reload` in game. The public HTTPS clone does not require a GitHub acc
 
 ## Compatibility
 
-For **WoW 3.3.5 / Epoch Reborn**, Interface **30300**. Version **0.6.1** keeps the existing recipe protocol and exchanges recipes in both directions with **0.5.3** and **0.6.0**. It also retains the 0.3.x/0.4.x observation format. Your character can read guild members' profession links and receive shared recipes without having any professions of its own.
+For **WoW 3.3.5 / Epoch Reborn**, Interface **30300**. Version **0.7.0** keeps the existing recipe protocol and exchanges recipes with **0.5.3, 0.6.0 and 0.6.1**. It also retains the 0.3.x/0.4.x observation format. Your character can read guild members' profession links and receive shared recipes without having any professions of its own.
 
 A character in a different guild starts with that guild's own collection. Data is collected from visible professions, guild-chat links and other online collectors; it is not copied from another guild.
 
@@ -75,11 +75,11 @@ Older releases could delete departed members' local observations. This update pr
 
 ## Browsing
 
-- Start on **Summary** for profession cards and totals. Pick a profession and then a recipe.
+- Start on **Summary** for profession cards and totals. Choose **All recipes** to browse and search across professions, or pick one profession to narrow the list. Global results identify their profession and retain the correct crafters.
 - Hover items and materials for game tooltips. Click to inspect them. Shift-click inserts a link into an open chat edit box.
 - **Known** means your current character has recorded the recipe. Counts refer to recipes shared by the guild, not all recipes in the game.
 - Material counts compare requirements with **your bags**, not the crafter's inventory.
-- Search by recipe, category or crafter. **Hide offline** and **Show my recipes** narrow the selected profession. A highlighted button means its filter is active.
+- Search by recipe, category, profession or crafter. **Hide offline** and **Show my recipes** narrow the recorded recipe list. A highlighted button means its filter is active.
 - The tiny **sliders icon** above the recipe list opens a compact options popup. **Categories** toggles category headings. Click a heading in the list to collapse or expand it.
 - Choose **A-Z** or **Skill**, then **Asc** or **Desc**. Each pair allows exactly one selection. **Skill + Desc** puts the highest required profession skill first; **A-Z + Desc** reverses alphabetical order. Sorting applies within categories; turn Categories off to sort the whole list. Unknown skill requirements appear last in either skill direction. [Skill data](docs/RECIPE_SKILLS.md).
 - The default is **Categories + Skill + Desc**: categories with the highest required skill first. Your later choices are saved across logins and updates. Close the popup by clicking outside it, its close button, or the sliders icon again.
@@ -89,6 +89,18 @@ Older releases could delete departed members' local observations. This update pr
 - Scroll long lists, drag the frame to move it, and press Escape to close it.
 
 Knowing a recipe does not guarantee materials, an available cooldown or a crafter willing to craft it. Observations from old links can be outdated; their dates remain visible. Reopen your own profession after learning new recipes.
+
+## Missing recipes with TMPZ-LootCodex
+
+Install and enable **TMPZ-LootCodex by Thempz** and **TMPZ-LootCodex_Data**. In GuildCraft, open a profession or All recipes, click the sliders icon, and select:
+
+- **Guild recipes**: the usual recipes recorded by GuildCraft. This view and global search work without LootCodex.
+- **Missing for me**: catalogue entries absent from your current character's saved profession scans. Open your own profession window first; professions you have not scanned are not treated as missing everything.
+- **Missing for guild**: catalogue entries absent from the saved recipes of verified guild members. Offline members' recorded knowledge counts. Hiding a member locally does not make their known recipes missing.
+
+These lists mean **not recorded**, rather than proof that nobody knows a recipe. Partial or old scans and incomplete guild collections affect the result. LootCodex's catalogue also determines coverage. Ordinary crafts are compared by profession and created item; alternative recipes for the same item are grouped. Enchants are compared by spell ID. [Integration details](docs/LOOTCODEX.md).
+
+Search and sorting work in all three views. The online and own-recipe filters are disabled in missing views so they cannot make known recipes appear missing. Return to Guild recipes to use those filters again. Catalogue data is loaded when a missing view is first selected outside combat. Only the player using these views needs LootCodex installed.
 
 ## Version and updates
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.7.0
+
+- Add All recipes to browse and search across the eight professions, with profession-aware results and categories.
+- Add Missing for me and Missing for guild to recipe options, using the installed TMPZ-LootCodex by Thempz catalogue.
+- Keep catalogue entries separate from learned recipes, exports and synchronization; missing means not recorded in the available scans.
+- Preserve existing categories, sort settings, character-version reporting and compatibility with older collectors.
+
 ## 0.6.1
 
 - Show reported addon versions in small grey text in Characters, marking cached and unknown versions.

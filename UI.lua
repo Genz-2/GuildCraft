@@ -1,5 +1,5 @@
 local GC = GuildCraft
-local PROF_ROWS, RECIPE_ROWS = 10, 7
+local PROF_ROWS, RECIPE_ROWS = 8, 7
 local ACHIEVEMENT = "Interface\\AchievementFrame\\"
 local C = { bg = {1, 1, 1, 1}, panel = {0.08, 0.07, 0.06, 0.96},
     edge = {0.65, 0.59, 0.48, 1}, accent = {1, 0.82, 0}, muted = {0.68, 0.65, 0.58} }
@@ -122,7 +122,8 @@ local HELP_PAGES = {
         {"3. Browse the guild", "Choose a profession on Summary or in the left menu, then select a recipe. The right panel shows its item, materials and recorded crafters. Collections are exchanged automatically with online GuildCraft users, at login, after new data and during periodic checks."},
     }},
     { title = "Browsing", sections = {
-        {"Find a recipe or crafter", "Search by recipe, category or crafter. Hide offline keeps recipes with an online crafter; Show my recipes keeps your recorded recipes. The small sliders icon opens recipe options: Categories, A-Z or Skill, and Asc or Desc. The default is Categories with Skill and Desc (highest first); later choices are saved. Click a category heading to collapse it. Unknown skill requirements appear last."},
+        {"Find a recipe or crafter", "Choose All recipes to search across professions, or select a profession to narrow the search. Search by recipe, category, profession or crafter. Hide offline and Show my recipes filter recorded guild recipes. The sliders icon offers categories and sorting; Categories + Skill + Desc is the default. Unknown skill requirements appear last."},
+        {"Missing recipes (optional)", "Install and enable TMPZ-LootCodex by Thempz and its Data addon. In recipe options, choose Missing for me or Missing for guild. These views compare the catalogue with saved scans, so unscanned recipes may already be known. Missing for me requires a scan of your own profession. Offline guild knowledge counts, and hiding someone locally does not make their recipes missing. Choose Guild recipes to return to the ordinary view."},
         {"Items and materials", "Hover an item or reagent for its tooltip; click to inspect it. Shift-click inserts a link into an open chat edit box. View recipe opens the recipe link. Material counts compare requirements with YOUR bags."},
         {"Who can make it?", "The crafter list shows recorded recipe knowledge. Click a crafter to prepare a whisper, which you send yourself. Hover for the source and observation date. Online status comes from the guild roster; Cached means current status is unavailable."},
         {"Read the dates", "Self scan means the crafter scanned their own profession; Link means it was read from a profession link; Cache means older imported data. Recipe knowledge does not verify materials, cooldowns or availability. Known marks recipes recorded for your character."},
@@ -253,7 +254,7 @@ function GC:BuildRecipeOptions()
     local w = self.window
     local popup = CreateFrame("Frame", "GuildCraftRecipeOptions", w.recipePanel)
     w.recipeOptions = popup
-    popup:SetSize(190, 110)
+    popup:SetSize(190, 220)
     popup:SetPoint("TOPRIGHT", w.optionsButton, "BOTTOMRIGHT", 0, -4)
     popup:SetFrameLevel(w.recipePanel:GetFrameLevel() + 20)
     popup:SetClampedToScreen(true); popup:EnableMouse(true)
@@ -275,6 +276,12 @@ function GC:BuildRecipeOptions()
     popup.skill = Choice("Skill", 100, -42, 78, function() GC:SetRecipeSort("skill") end)
     popup.asc = Choice("Asc", 12, -72, 78, function() GC:SetRecipeSort(nil, "asc") end)
     popup.desc = Choice("Desc", 100, -72, 78, function() GC:SetRecipeSort(nil, "desc") end)
+    Label(popup, "RECIPES", 9, 14, -110, 150, C.muted)
+    popup.known = Choice("Guild recipes", 12, -126, 166, function() GC:SetRecipeView("known") end)
+    popup.missingMe = Choice("Missing for me", 12, -155, 166, function() GC:SetRecipeView("missingMe") end)
+    popup.missingGuild = Choice("Missing for guild", 12, -184, 166, function() GC:SetRecipeView("missingGuild") end)
+    Hint(popup.missingMe, "Missing for me", "Requires TMPZ-LootCodex by Thempz and a scan of your own profession. Lists catalogue entries not recorded for your current character.")
+    Hint(popup.missingGuild, "Missing for guild", "Requires TMPZ-LootCodex by Thempz. Lists catalogue entries not recorded for verified guild members. Unscanned recipes may already be known.")
     local divider = popup:CreateTexture(nil, "ARTWORK")
     divider:SetTexture(0.65, 0.59, 0.48, 0.4); divider:SetSize(166, 1); divider:SetPoint("TOPLEFT", 12, -38)
     local close = CreateFrame("Button", nil, popup, "UIPanelCloseButton")
@@ -297,6 +304,9 @@ function GC:RefreshRecipeOptions()
     popup.categories.check:SetChecked(self.db.groupRecipes ~= false)
     popup.name.check:SetChecked(field == "name"); popup.skill.check:SetChecked(field == "skill")
     popup.asc.check:SetChecked(direction == "asc"); popup.desc.check:SetChecked(direction == "desc")
+    local view = self.recipeView or "known"
+    popup.known.check:SetChecked(view == "known")
+    popup.missingMe.check:SetChecked(view == "missingMe"); popup.missingGuild.check:SetChecked(view == "missingGuild")
 end
 
 function GC:BuildUI()
@@ -363,11 +373,13 @@ function GC:BuildUI()
     window.search:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
     window.search:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
     local online = ToolbarButton("Hide offline", 130, function()
+        if GC.recipeView and GC.recipeView ~= "known" then return end
         GC.onlineOnly = not GC.onlineOnly; GC.recipeOffset = 0; GC:RefreshUI()
     end)
     window.online = online
-    Hint(online, "Filter by online crafters", "Show recipes in the selected profession that have an online guild crafter. This filter does not change the Summary totals.")
+    Hint(online, "Filter by online crafters", "Show recorded recipes with an online guild crafter. This filter does not change Summary totals and is unavailable in missing-recipe views.")
     local mine = ToolbarButton("Show my recipes", 130, function()
+        if GC.recipeView and GC.recipeView ~= "known" then return end
         GC.mineOnly = not GC.mineOnly; GC.recipeOffset = 0; GC:RefreshUI()
     end)
     window.mine = mine
@@ -389,7 +401,12 @@ function GC:BuildUI()
     summaryIcon:SetTexture("Interface\\Icons\\INV_Misc_Book_09")
     SingleLine(Label(window.summaryButton, "Summary", 12, 44, -7, 115, C.accent), 15)
     SingleLine(Label(window.summaryButton, "Guild professions", 9, 44, -25, 115, C.muted), 11)
-    Label(window.profPanel, "PROFESSIONS", 10, 13, -64, 154, C.muted)
+    window.allButton = Button(window.profPanel, "", 168, 28, function() GC:SelectProfession("all") end)
+    window.allButton:SetPoint("TOPLEFT", 6, -56)
+    window.allButton.text:SetText("All recipes")
+    CategorySurface(window.allButton)
+    Hint(window.allButton, "All recipes", "Browse and search across all eight supported professions. The recipe-options icon also offers optional missing-recipe views.")
+    Label(window.profPanel, "PROFESSIONS", 10, 13, -92, 154, C.muted)
     window.profPanel:EnableMouseWheel(true)
     window.profPanel:SetScript("OnMouseWheel", function(_, delta)
         GC.profOffset = math.max(0, math.min(math.max(0, #(GC.profList or {}) - PROF_ROWS), (GC.profOffset or 0) - delta))
@@ -400,7 +417,7 @@ function GC:BuildUI()
             if not self.profKey then return end
             GC:SelectProfession(self.profKey)
         end)
-        row:SetPoint("TOPLEFT", 6, -85 - (i - 1) * 41)
+        row:SetPoint("TOPLEFT", 6, -112 - (i - 1) * 41)
         row.text:Hide()
         CategorySurface(row)
         row.icon = Icon(row, 26, 8, -6)
@@ -438,7 +455,7 @@ function GC:BuildUI()
         local knob = window.optionsButton:CreateTexture(nil, "OVERLAY")
         knob:SetTexture(1, 0.82, 0, 1); knob:SetSize(3, 3); knob:SetPoint("TOPLEFT", knobX, 1 - i * 5)
     end
-    Hint(window.optionsButton, "Recipe options", "Choose Categories, A-Z or Skill, and Asc or Desc. Your choices are saved.")
+    Hint(window.optionsButton, "Recipe options", "Choose categories, sorting, or missing-recipe views. Missing views use TMPZ-LootCodex by Thempz. Sorting choices are saved.")
     self:BuildRecipeOptions()
     window.recipePanel:EnableMouseWheel(true)
     window.recipePanel:SetScript("OnMouseWheel", function(_, delta) GC:ScrollRecipes(-delta * 3) end)
@@ -597,20 +614,24 @@ function GC:RefreshUI()
     if not w or not self.members then return end
     w.subtitle:SetText((self.guildName or "Personal collection") .. "  /  " .. (self.showSummary and "Summary" or "Profession recipes"))
     SelectRow(w.summaryButton, self.showSummary)
+    SelectRow(w.allButton, not self.showSummary and self.selectedProf == "all")
     for _, panel in ipairs({ w.search, w.recipePanel, w.detailPanel }) do
         if self.showSummary then panel:Hide() else panel:Show() end
     end
     if self.showSummary then w.summaryPanel:Show(); w.search:ClearFocus() else w.summaryPanel:Hide() end
     w.online.text:SetText("Hide offline")
     w.mine.text:SetText("Show my recipes")
-    w.online:SetBackdropBorderColor(unpack(self.onlineOnly and C.accent or C.edge))
-    w.mine:SetBackdropBorderColor(unpack(self.mineOnly and C.accent or C.edge))
-    w.online.text:SetTextColor(unpack(self.onlineOnly and C.accent or {0.9, 0.93, 0.96}))
-    w.mine.text:SetTextColor(unpack(self.mineOnly and C.accent or {0.9, 0.93, 0.96}))
+    local view = self.showSummary and "known" or (self.recipeView or "known")
+    local normal = view == "known"
+    if normal then w.online:Enable(); w.mine:Enable() else w.online:Disable(); w.mine:Disable() end
+    w.online:SetBackdropBorderColor(unpack(normal and self.onlineOnly and C.accent or C.edge))
+    w.mine:SetBackdropBorderColor(unpack(normal and self.mineOnly and C.accent or C.edge))
+    w.online.text:SetTextColor(unpack(not normal and C.muted or (self.onlineOnly and C.accent or {0.9, 0.93, 0.96})))
+    w.mine.text:SetTextColor(unpack(not normal and C.muted or (self.mineOnly and C.accent or {0.9, 0.93, 0.96})))
     self:RefreshRecipeOptions()
     if self.showSummary then w.recipeOptions:Hide() end
     w.automationStatus:SetText(self.db.autoLinks == false and "Automatic sharing / Link reading paused" or "Automatic sharing and link reading")
-    local professions, list = self:GetCatalogue(self.selectedProf, self.query, self.onlineOnly, self.mineOnly)
+    local professions, list, browseNotice = self:GetBrowseCatalogue(self.selectedProf, self.query, self.onlineOnly, self.mineOnly, view)
     local profList = {}
     for _, prof in pairs(professions) do profList[#profList + 1] = prof end
     table.sort(profList, function(a, b)
@@ -619,11 +640,12 @@ function GC:RefreshUI()
         return a.name < b.name
     end)
     self.profList = profList
-    if not self.selectedProf or not professions[self.selectedProf] then
-        self.selectedProf = profList[1] and profList[1].key
+    if self.selectedProf ~= "all" and (not self.selectedProf or not professions[self.selectedProf]) then
+        self.selectedProf = profList[1] and profList[1].key or "all"
         self.selectedRecipe, self.recipeOffset = nil, 0
-        professions, list = self:GetCatalogue(self.selectedProf, self.query, self.onlineOnly, self.mineOnly)
+        professions, list, browseNotice = self:GetBrowseCatalogue(self.selectedProf, self.query, self.onlineOnly, self.mineOnly, view)
     end
+    SelectRow(w.allButton, not self.showSummary and self.selectedProf == "all")
     self.recipeList = list
     self.profOffset = math.min(self.profOffset or 0, math.max(0, #profList - PROF_ROWS))
     for i, row in ipairs(w.profRows) do
@@ -631,7 +653,9 @@ function GC:RefreshUI()
         row.profKey = prof and prof.key
         if prof then
             row:Show(); row.name:SetText(prof.name); row.icon:SetTexture(prof.icon or self.unknownIcon)
-            row.count:SetText(self:Count(prof.recipes) .. " recipes / " .. prof.members .. (prof.members == 1 and " crafter" or " crafters"))
+            if not normal then
+                row.count:SetText(view == "missingMe" and not self.character.professions[prof.key] and "Scan your profession" or ((prof.catalogueCount or 0) .. " catalogue entries"))
+            else row.count:SetText(self:Count(prof.recipes) .. " recipes / " .. prof.members .. (prof.members == 1 and " crafter" or " crafters")) end
             SelectRow(row, not self.showSummary and prof.key == self.selectedProf)
         else row:Hide() end
     end
@@ -644,10 +668,15 @@ function GC:RefreshUI()
     end
     local profession = professions[self.selectedProf]
     local own = self.selectedProf and self.character.professions[self.selectedProf]
-    w.professionTitle:SetText(profession and profession.name or "Recipes")
+    local all = self.selectedProf == "all"
+    w.professionTitle:SetText(all and "All recipes" or (profession and profession.name or "Recipes"))
     w.professionIcon:SetTexture(profession and profession.icon or self.unknownIcon)
-    w.recipeCount:SetText(#list .. " recipes shown  /  " .. (profession and profession.members or 0) .. " crafters")
-    w.collectionNote:SetText(own and ("You know " .. self:Count(own.recipes) .. " of " .. self:Count(profession.recipes) .. " shared recipes") or "Recipes recorded by your guild's crafters")
+    local crafterCount = profession and profession.members or 0
+    if all then local names = {}; for _, entry in ipairs(list) do for _, c in ipairs(entry.crafters) do names[c.name] = true end end; crafterCount = self:Count(names) end
+    w.recipeCount:SetText(#list .. " recipes shown  /  " .. crafterCount .. " crafters")
+    if not normal then
+        w.collectionNote:SetText(view == "missingMe" and "Not recorded for you / LootCodex" or "Not recorded for guild / LootCodex")
+    else w.collectionNote:SetText(own and ("You know " .. self:Count(own.recipes) .. " of " .. self:Count(profession.recipes) .. " shared recipes") or "Recipes recorded by your guild's crafters") end
     local display = self:RecipeDisplayList(list)
     self.recipeDisplayList = display
     self.recipeOffset = math.min(self.recipeOffset or 0, self:MaxRecipeOffset(display))
@@ -673,8 +702,8 @@ function GC:RefreshUI()
             row.name:ClearAllPoints(); row.name:SetPoint("TOPLEFT", 58, -11); row.name:SetWidth(260)
             row:Show(); row.icon:SetTexture(entry.recipe.icon or self.unknownIcon); row.name:SetText(entry.recipe.name)
             local skill = self:RecipeSkill(entry.recipe)
-            row.meta:SetText("Skill " .. (skill or "?") .. "  /  " .. #entry.crafters .. " crafters  /  " .. online .. " online")
-            row.known:SetText(own and own.recipes[entry.key] and "Known" or "")
+            row.meta:SetText(all and ((entry.profName or "") .. " / Skill " .. (skill or "?")) or ("Skill " .. (skill or "?") .. "  /  " .. #entry.crafters .. " crafters  /  " .. online .. " online"))
+            row.known:SetText(self:KnowsEntry(entry) and "Known" or "")
             SelectRow(row, entry == chosen)
         else row:Hide() end
         if entry then
@@ -684,7 +713,7 @@ function GC:RefreshUI()
     end
     if #list == 0 then
         w.empty:Show()
-        w.empty:SetText(#profList == 0 and "Open your professions or let guildies link theirs in guild chat.\n\nGuildCraft reads saved links automatically when the game allows it.\n\nCollections are shared automatically with other addon users." or "No matching recipes yet.\n\nTry another search or turn off the filters.\n\nNew profession links are scanned automatically. Failed attempts are retried later.")
+        w.empty:SetText(not normal and ((browseNotice or "") .. "\n\nNo matching entries in this view. Try another profession or search.") or (#profList == 0 and "Open your professions or let guildies link theirs in guild chat.\n\nGuildCraft reads saved links automatically when the game allows it.\n\nCollections are shared automatically with other addon users." or "No matching recipes yet.\n\nTry another search or turn off the filters.\n\nNew profession links are scanned automatically. Failed attempts are retried later."))
     else w.empty:Hide() end
     w.page:SetText(#display > 0 and string.format("%d - %d of %d", self.recipeOffset + 1, self.recipeOffset + visible, #display) or "No recipes yet")
     self:RefreshRecipeHover(true)
@@ -710,10 +739,14 @@ function GC:RefreshDetail(entry)
     d.output.name:SetTextColor(red, green, blue)
     local quantity = tostring(r.minMade or 1)
     if r.maxMade and r.maxMade ~= r.minMade then quantity = quantity .. " - " .. r.maxMade end
-    d.output.meta:SetText((r.itemID or 0) > 0 and ("Creates " .. quantity .. "  /  " .. (r.category or "")) or ("Enchantment / " .. (r.category or "")))
-    d.recipeButton.link = self:RecipeLink(r)
+    d.output.meta:SetText((r.itemID or 0) > 0 and ((r.catalogueOnly and "Crafted item" or ("Creates " .. quantity)) .. "  /  " .. (r.category or "")) or ("Enchantment / " .. (r.category or "")))
+    d.recipeButton.link = r.recipeItemID and self:ItemLink(r.recipeItemID, r.recipeItemName) or self:RecipeLink(r)
     if not d.recipeButton.link then d.recipeButton:Hide() end
-    d.description:SetText(r.description or "")
+    local description = r.description or ""
+    if entry.catalogue then
+        description = description .. (description ~= "" and "\n\n" or "") .. "Compared with TMPZ-LootCodex by Thempz. Not recorded in the saved scans; unscanned recipes may already be known. Alternative recipes that make the same item are grouped."
+    end
+    d.description:SetText(description)
     local materialY = 150 + d.description:GetStringHeight()
     d.materialTitle:SetPoint("TOPLEFT", 16, -materialY)
     d.materialNote:SetPoint("TOPLEFT", 16, -materialY - 17)
@@ -748,6 +781,7 @@ function GC:RefreshDetail(entry)
     d.crafterTitle:SetPoint("TOPLEFT", 16, -crafterY)
     d.crafterTitle:SetText("CAN CRAFT  /  " .. #entry.crafters)
     d.crafterNote:SetPoint("TOPLEFT", 16, -crafterY - 18)
+    d.crafterNote:SetText(#entry.crafters == 0 and "No verified guild crafter recorded for this entry." or "Knows the recipe. Materials and cooldowns are not verified.")
     for i, crafter in ipairs(entry.crafters) do
         local row = d.crafterRows[i]
         if not row then

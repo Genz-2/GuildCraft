@@ -1,7 +1,14 @@
 local GC = GuildCraft
 
 function GC:RecipeSkill(recipe)
+    if recipe.requiredSkill and recipe.requiredSkill > 0 then return recipe.requiredSkill end
     return self.recipeSkills and self.recipeSkills[recipe.spellID]
+end
+
+function GC:KnowsEntry(entry)
+    if entry.knownByMe ~= nil then return entry.knownByMe end
+    local own = self.character.professions[entry.profKey or self.selectedProf]
+    return own and own.recipes[entry.recipeKey or entry.key] and true or false
 end
 
 function GC:RecipeSortSettings()
@@ -22,7 +29,8 @@ end
 
 function GC:RecipeCategory(entry)
     local name = entry.recipe.category
-    return name and name ~= "" and name or "Other"
+    name = name and name ~= "" and name or "Other"
+    return self.selectedProf == "all" and ((entry.profName or "Profession") .. " / " .. name) or name
 end
 
 function GC:RecipeDisplayList(list)
@@ -31,6 +39,9 @@ function GC:RecipeDisplayList(list)
     local mode, grouped = self.db.recipeSort or "skillDesc", self.db.groupRecipes ~= false
     table.sort(sorted, function(a, b)
         if grouped then
+            if self.selectedProf == "all" and a.profKey ~= b.profKey then
+                return (self:ProfessionOrder(a.profKey) or 99) < (self:ProfessionOrder(b.profKey) or 99)
+            end
             local left, right = self:RecipeCategory(a), self:RecipeCategory(b)
             if left ~= right then return left < right end
         end

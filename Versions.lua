@@ -1,6 +1,6 @@
 local GC = GuildCraft
 GC.updateURL = "https://github.com/Genz-2/GuildCraft/releases/latest"
-GC.releaseNotes = "Characters now shows each player's reported GuildCraft version in small grey text, with cached and unknown versions clearly marked."
+GC.releaseNotes = "Search all professions; optional Missing for me and Missing for guild views using your installed TMPZ-LootCodex catalogue."
 
 local function Stable(value)
     if type(value) ~= "string" or #value > 24 then return end

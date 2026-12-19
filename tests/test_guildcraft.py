@@ -37,6 +37,8 @@ function methods:SetText(t) self.textValue=tostring(t or '') end
 function methods:GetText() return self.textValue or '' end
 function methods:SetChecked(value) self.checked=value and true or false end
 function methods:GetChecked() return self.checked end
+function methods:Enable() self.disabled=false end
+function methods:Disable() self.disabled=true end
 function methods:Show() local old=self.shown; self.shown=true; if not old and self.scripts.OnShow then self.scripts.OnShow(self) end end
 function methods:Hide() self.shown=false; if self.scripts.OnHide then self.scripts.OnHide(self) end end
 function methods:IsShown() return self.shown end
@@ -148,6 +150,29 @@ function GetTradeSkillReagentItemLink(i,j) if uncached then return nil end; retu
 '''
 
 
+CODEX_FIXTURE = r'''
+-- Synthetic integration fixtures, not data copied from TMPZ-LootCodex.
+codexLoads=0
+LootCodex={EnsureData=function() codexLoads=codexLoads+1; return true end}
+LootCodexData={items={},enum={subclass={'Potions','Metal'}}}
+local function Item(id,name,flags)
+    LootCodexData.items[id]={name,1,1,1,1,1,0,'INV_Misc_QuestionMark',{},'',flags or 0}
+end
+Item(118,'Synthetic Known Brew'); Item(900002,'Synthetic Known Tonic')
+Item(500101,'Synthetic Missing Potion'); Item(500102,'Synthetic Hidden Potion',2)
+Item(600101,'Synthetic Steel'); Item(700101,'Synthetic Mining Product')
+Item(800101,'Synthetic Recipe Scroll'); Item(500001,'Synthetic Leaf')
+LootCodexSources={craft={
+    [118]={{'Alchemy',1,0,'500001:1'}},
+    [900002]={{'Alchemy',1,0,'500001:1'}},
+    [500101]={{'Alchemy',200,800101,'500001:2'},{'Alchemy',150,800101,'500001:2'}},
+    [500102]={{'Alchemy',1,0,''}},
+    [600101]={{'Blacksmithing',100,0,'500001:1'}},
+    [700101]={{'Mining',1,0,''}},
+},enchant={{600201,'Synthetic Ward','A synthetic effect',100,0,'500001:3',125,150}}}
+'''
+
+
 @lru_cache(maxsize=None)
 def legacy_source(name, tag='v0.5.3'):
     return subprocess.check_output(['git', '-C', str(ROOT), 'show', tag + ':' + name]).decode('utf-8-sig')
@@ -204,6 +229,78 @@ def relog(lua, before_login=None):
 
 
 class GuildCraftTests(unittest.TestCase):
+    def test_all_recipes_search_keeps_professions_and_filters_separate(self):
+        lua = client(scan=True)
+        lua.execute('''
+        local g=GuildCraft; local prof=g:Copy(g.character.professions['2259'])
+        prof.name='Enchanting'
+        g:PublishProfession('Bob','7411',prof,'link',{observedAt=epoch})
+        g:PublishProfession('Stranger','7411',prof,'link',{observedAt=epoch})
+        local _,list=g:GetCatalogue('all','',false,false); assert(#list==4)
+        assert(list[1].key~=list[2].key,'recipe IDs in different professions must stay separate')
+        _,list=g:GetCatalogue('all','Enchanting Lesser Bob',false,false)
+        assert(#list==1 and list[1].profKey=='7411' and not g:KnowsEntry(list[1]))
+        _,list=g:GetCatalogue('all','Lesser Alice',false,false)
+        assert(#list==1 and g:KnowsEntry(list[1]))
+        g.roster.Bob.online=false
+        _,list=g:GetCatalogue('all','',true,false); assert(#list==2)
+        _,list=g:GetCatalogue('all','',false,true); assert(#list==2)
+        g:Toggle(); g.window.allButton.scripts.OnClick()
+        assert(not g.showSummary and g.selectedProf=='all' and #g.recipeList==4)
+        assert(g.window.professionTitle:GetText()=='All recipes')
+        g.query='Enchanting Lesser'; g:RefreshUI(); assert(#g.recipeList==1)
+        g:SelectProfession('2259'); assert(#g.recipeList==0,'profession scope must still work')
+        assert(not LootCodex and not g.recipeCatalogue,'global search must work without the optional addon')
+        ''')
+
+    def test_missing_catalogue_views_use_scanned_knowledge_and_never_publish_catalogue(self):
+        lua = client(scan=True)
+        lua.execute(CODEX_FIXTURE)
+        lua.execute('''
+        local g=GuildCraft; local before=g:Encode(g.character.professions['2259']); local count=g:Count(g.records)
+        local _,mine=g:GetBrowseCatalogue('all','',true,true,'missingMe')
+        assert(#mine==1 and mine[1].recipe.itemID==500101,'only scanned own professions are eligible')
+        assert(mine[1].recipe.requiredSkill==150 and #mine[1].recipe.reagents==1)
+        local _,guild=g:GetBrowseCatalogue('all','',false,false,'missingGuild')
+        assert(#guild==3,'unknown crafts and enchants are missing; hidden and unsupported catalogue items are excluded')
+        local prof={name='Alchemy',rank=200,maxRank=300,scanned=epoch,recipes={
+            s50001={name='Synthetic Missing Potion',spellID=50001,itemID=500101,category='Potions',reagents={}}
+        }}
+        g:PublishProfession('Bob','2259',prof,'link',{observedAt=epoch})
+        _,mine=g:GetBrowseCatalogue('2259','Bob',false,false,'missingMe')
+        assert(#mine==1 and #mine[1].crafters==1 and mine[1].crafters[1].name=='Bob')
+        g:SetMemberHidden('Bob',true)
+        _,guild=g:GetBrowseCatalogue('2259','',true,true,'missingGuild')
+        assert(#guild==0,'hiding or offline filtering must not make known guild recipes appear missing')
+        g.verifiedMembers.Bob=nil
+        _,guild=g:GetBrowseCatalogue('2259','',false,false,'missingGuild'); assert(#guild==1)
+        local _,notScanned,note=g:GetBrowseCatalogue('2018','',false,false,'missingMe')
+        assert(#notScanned==0 and note:find('Open your own profession',1,true))
+        g:Toggle(); g:SelectProfession('all'); g:SetRecipeView('missingMe')
+        assert(g.window.mine.disabled and g.window.online.disabled and #g.recipeList==1)
+        assert(g.window.detail.description:GetText():find('TMPZ-LootCodex by Thempz',1,true))
+        g:SetRecipeView('missingGuild'); assert(#g.recipeList==3)
+        assert(g.window.detail.materialNote:GetText()~='')
+        g:SetRecipeView('known'); assert(not g.window.mine.disabled and not g.window.online.disabled)
+        assert(g:Encode(g.character.professions['2259'])==before)
+        assert(g:Count(g.records)==count+1 and not g.db.recipeCatalogue and not g.store.recipeCatalogue)
+        assert(LootCodexSources.craft[500101][1][2]==200,'provider data must stay unchanged')
+        ''')
+
+    def test_missing_catalogue_unavailable_and_combat_do_not_break_browsing(self):
+        lua = client(scan=True)
+        lua.execute('''
+        local g=GuildCraft; g:Toggle(); g:SelectProfession('all'); g:SetRecipeView('missingMe')
+        assert(not g.recipeView and #g.recipeList==2 and prints[#prints]:find('require TMPZ',1,true))
+        ''')
+        lua.execute(CODEX_FIXTURE)
+        lua.execute('''
+        local g=GuildCraft; combat=true; g:SetRecipeView('missingGuild')
+        assert(not g.recipeView and codexLoads==0)
+        combat=false; LootCodex.EnsureData=function() error('unavailable provider') end
+        g:SetRecipeView('missingMe'); assert(not g.recipeView and #g.recipeList==2)
+        ''')
+
     def test_client_versions_are_direct_guild_scoped_and_cached(self):
         lua = client(scan=True)
         lua.execute('''
