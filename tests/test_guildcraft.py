@@ -418,6 +418,49 @@ class GuildCraftTests(unittest.TestCase):
             lua.execute("assert(GuildCraft.members.Alice.professions['2259'] and GuildCraft.members.Bob.professions['2259'])")
         bob.execute('assert(not GuildCraft.store.missingReport)')
 
+    def test_unchanged_missing_reports_do_not_rebuild_or_transfer_on_a_timer(self):
+        lua=client(scan=True)
+        lua.execute(CODEX_FIXTURE)
+        lua.execute('''
+        local g=GuildCraft; PrepareCatalogue(); g:BuildMissingReport()
+        local report=g:MissingReport(); local stamp=report.stamp
+        local oldBrowse=g.GetBrowseCatalogue; local comparisons=0
+        g.GetBrowseCatalogue=function(self,...) comparisons=comparisons+1; return oldBrowse(self,...) end
+        g.controls={}; epoch=epoch+3600
+        for i=1,130 do clock=clock+30; g:MissingTick(clock) end
+        assert(comparisons==0 and #g.controls==0 and g:MissingReport().stamp==stamp,'idle clients do not recalculate or republish missing IDs')
+        g:BuildMissingReport()
+        assert(#g.controls==0 and g:MissingReport().stamp==stamp,'an unchanged comparison retains its revision')
+        g:Receive(g.prefix,g:Fields('MH',1,report.hash,epoch,'Bob',#report.data,report.count),'GUILD','Bob')
+        assert(#g.controls==0 and g:MissingReport().author=='Bob','old clients changing only the date do not cause another payload request')
+        local prof={name='Alchemy',rank=200,maxRank=300,scanned=epoch,recipes={
+            s50001={name='Newly known',spellID=50001,itemID=500101,minMade=1,maxMade=1,reagents={}}
+        }}
+        g:PublishProfession('Carol','2259',prof,'link',{observedAt=epoch})
+        clock=clock+31; g:MissingTick(clock)
+        assert(g:MissingReport().count==2 and #g.controls==1,'new knowledge still produces an updated missing list')
+        comparisons=0; g.controls={}; g:UpdateRoster(); clock=clock+31; g:MissingTick(clock)
+        assert(comparisons==0 and #g.controls==0,'unchanged roster notifications do not redo comparisons')
+        ''')
+        relog(lua)
+        lua.execute('''
+        local g=GuildCraft; local loads=codexLoads
+        for i=1,10 do clock=clock+30; g:MissingTick(clock); g:CatalogueTick(clock) end
+        assert(not g.recipeCatalogue and not g.catalogueJob and codexLoads==loads,'cached reports must not force a full catalogue load at login')
+        g:SetRecipeView('missingGuild'); PrepareCatalogue(); assert(g.recipeCatalogue)
+        ''')
+
+    def test_061_and_080_still_exchange_recipes_with_quieter_build(self):
+        for tag in ('v0.6.1','v0.8.0'):
+            with self.subTest(version=tag):
+                alice,bob=client(scan=True),client('Bob',scan=True,legacy=tag)
+                alice.execute(CODEX_FIXTURE)
+                alice.execute('PrepareCatalogue(); GuildCraft:BuildMissingReport()')
+                network({'Alice':alice,'Bob':bob},steps=260)
+                for lua in (alice,bob):
+                    lua.execute("assert(GuildCraft.members.Alice.professions['2259'] and GuildCraft.members.Bob.professions['2259'])")
+                if tag=='v0.8.0': bob.execute('assert(GuildCraft:MissingReport())')
+
     def test_large_shared_missing_transfer_recovers_dropped_packet_and_cancels_on_guild_change(self):
         alice,bob=client(),client('Bob')
         alice.execute('''
@@ -448,7 +491,7 @@ class GuildCraftTests(unittest.TestCase):
         ''')
 
     def test_client_versions_are_direct_guild_scoped_and_cached(self):
-        lua = client(scan=True)
+        lua = client(scan=True, before_login="GuildCraft.version='0.6.1'")
         lua.execute('''
         local g=GuildCraft
         g:PublishProfession('Bob','2259',g:Copy(g.character.professions['2259']),'link',{observedAt=epoch})
@@ -814,6 +857,63 @@ class GuildCraftTests(unittest.TestCase):
         assert(calls==2,'failed links must back off instead of opening continuously')
         for t=151,160 do clock=t; g:CaptureTick(clock) end
         assert(calls==3 and g:CaptureQueueCounts()==0 and g.members.Dave)
+        ''')
+
+    def test_background_reading_waits_for_movement_windows_typing_and_quiet_time(self):
+        cases = [
+            ('speed=7', 'speed=0'),
+            ('falling=true', 'falling=false'),
+            ('taxi=true', 'taxi=false'),
+            ('MerchantFrame=CreateFrame("Frame")', 'MerchantFrame:Hide()'),
+            ('ContainerFrame1=CreateFrame("Frame")', 'ContainerFrame1:Hide()'),
+            ('StaticPopup1=CreateFrame("Frame")', 'StaticPopup1:Hide()'),
+            ('OtherPanel=CreateFrame("Frame"); UIPanelWindows={OtherPanel={}}', 'OtherPanel:Hide()'),
+            ('keyboardFocus=CreateFrame("EditBox")', 'keyboardFocus=nil'),
+            ('mouseDown=true', 'mouseDown=false'),
+        ]
+        for active, finished in cases:
+            with self.subTest(activity=active):
+                lua=client()
+                lua.execute('''
+                function GetUnitSpeed() return speed or 0 end
+                function IsFalling() return falling end
+                function UnitOnTaxi() return taxi end
+                function GetCurrentKeyBoardFocus() return keyboardFocus end
+                local g=GuildCraft
+                g:CaptureChat('|Htrade:2259:300:300:D4:AAAA|h[Alchemy]|h','Dave',nil,nil,nil,nil,nil,nil,nil,nil,nil,'0xD4')
+                ''')
+                lua.execute(active)
+                lua.execute('''
+                local g=GuildCraft
+                for t=1,10 do clock=t; g:CaptureTick(clock); g:SyncTick(clock,1) end
+                assert(#openedLinks==0 and not g.importJob)
+                assert(#sent>0,'ordinary addon synchronization continues while reading is paused')
+                ''')
+                lua.execute(finished)
+                lua.execute('''
+                local g=GuildCraft
+                clock=11; g:CaptureTick(clock); assert(#openedLinks==0,'brief stops must not immediately open a window')
+                for t=12,20 do clock=t; g:CaptureTick(clock) end
+                assert(#openedLinks==1 and g.members.Dave and g:CaptureQueueCounts()==0)
+                assert(not g.window,'background reading does not require the GuildCraft window')
+                ''')
+
+    def test_movement_interrupts_only_the_addons_own_imported_view(self):
+        lua=client()
+        lua.execute('''
+        local g=GuildCraft; function GetUnitSpeed() return speed or 0 end
+        g:CaptureChat('|Htrade:2259:300:300:D4:AAAA|h[Alchemy]|h','Dave',nil,nil,nil,nil,nil,nil,nil,nil,nil,'0xD4')
+        clock=1; g:CaptureTick(clock); assert(g.importJob)
+        speed=7; clock=2; g:CaptureTick(clock)
+        assert(not g.importJob and closeCount==1,'close an automatic view when the player starts moving')
+        speed=0
+        for t=3,40 do clock=t; g:CaptureTick(clock) end
+        assert(g.members.Dave and #openedLinks==2)
+        g:CaptureChat('|Htrade:2259:300:300:E5:AAAA|h[Alchemy]|h','Eve',nil,nil,nil,nil,nil,nil,nil,nil,nil,'0xE5')
+        clock=45; g:CaptureTick(clock); assert(g.importJob)
+        SetItemRef('trade:2259:300:300:D4:BBBB'); local closed=closeCount
+        speed=7; clock=46; g:CaptureTick(clock)
+        assert(not g.importJob and closeCount==closed and g.tradeOpen,'a manually selected profession stays open')
         ''')
 
     def test_automation_upgrade_and_later_explicit_pause_persist(self):

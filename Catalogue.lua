@@ -146,6 +146,7 @@ function GC:CatalogueTick(now)
         self.recipeCatalogue, self.catalogueJob, self.catalogueError = result, nil, nil
         self.catalogueStatus, self.dirty = "Recipe catalogue ready.", true
         self.missingCheckAt = nil
+        self.missingReportDirty = true
     end
 end
 

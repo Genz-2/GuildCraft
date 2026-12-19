@@ -142,6 +142,50 @@ function GC:GetLinkedContext(owner)
         or (raw and view.observedAt) or time() }
 end
 
+local interactionPanels = {
+    "LootFrame", "MerchantFrame", "BankFrame", "GuildBankFrame", "MailFrame", "TradeFrame", "AuctionFrame",
+    "GossipFrame", "QuestFrame", "QuestLogFrame", "QuestLogDetailFrame", "WorldMapFrame", "GameMenuFrame",
+    "OptionsFrame", "InterfaceOptionsFrame", "VideoOptionsFrame", "AudioOptionsFrame", "TaxiFrame",
+    "ClassTrainerFrame", "TrainerFrame", "CraftFrame", "CharacterFrame", "FriendsFrame", "SpellBookFrame",
+    "PlayerTalentFrame", "TalentFrame", "AchievementFrame", "InspectFrame", "ItemSocketingFrame", "DressUpFrame", "ItemRefTooltip",
+}
+
+local function Shown(frame)
+    return frame and frame.IsShown and frame:IsShown()
+end
+
+function GC:CaptureActivityReason()
+    local reason
+    if (GetUnitSpeed and (tonumber(GetUnitSpeed("player")) or 0) > 0) or (IsFalling and IsFalling())
+        or (UnitOnTaxi and UnitOnTaxi("player")) then
+        reason = "Waiting until you stop moving."
+    elseif GetCurrentKeyBoardFocus and Shown(GetCurrentKeyBoardFocus()) then
+        reason = "Waiting until you finish typing."
+    elseif IsMouseButtonDown and (IsMouseButtonDown("LeftButton") or IsMouseButtonDown("RightButton")) then
+        reason = "Waiting until you finish using the mouse."
+    else
+        for _, name in ipairs(interactionPanels) do
+            if Shown(_G[name]) then reason = "Waiting for other game windows to close."; break end
+        end
+        if not reason then
+            for name in pairs(UIPanelWindows or {}) do
+                if type(name) == "string" and name ~= "TradeSkillFrame" and not name:match("^GuildCraft") and Shown(_G[name]) then
+                    reason = "Waiting for other game windows to close."; break
+                end
+            end
+        end
+        if not reason then
+            for i = 1, 13 do
+                if Shown(_G["ContainerFrame" .. i]) or (i <= 4 and Shown(_G["StaticPopup" .. i])) then
+                    reason = "Waiting for bags or dialogs to close."; break
+                end
+            end
+        end
+    end
+    if reason then self.captureQuietUntil = GetTime() + 3; return reason end
+    if self.captureQuietUntil and GetTime() < self.captureQuietUntil then return "Waiting a moment before reading links." end
+end
+
 local function Busy()
     if (InCombatLockdown and InCombatLockdown()) or (UnitAffectingCombat and UnitAffectingCombat("player")) then
         return "Waiting for combat to end."
@@ -159,6 +203,7 @@ local function Busy()
         or (IsAltKeyDown and IsAltKeyDown()) then
         return "Release Shift, Ctrl and Alt to let automatic reading continue."
     end
+    if not GC.importJob then return GC:CaptureActivityReason() end
 end
 
 local function ReadFilters()
@@ -337,6 +382,7 @@ function GC:CaptureTick(now)
     end
     if job.context ~= self.contextKey then self:CancelCapture(); return end
     if Busy() then job.pausedAt = job.pausedAt or now; return end
+    if self:CaptureActivityReason() then self:CancelCapture(); return end
     if job.pausedAt then job.deadline = job.deadline + now - job.pausedAt; job.pausedAt = nil end
     if now < job.next then return end
     job.next = now + 0.6

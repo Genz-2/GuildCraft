@@ -138,6 +138,7 @@ function GC:AcceptRecord(record, relayed)
     self.records[record.id] = record
     self.wireCache[record.id] = nil
     self:RebuildMember(record.owner)
+    self.missingReportDirty = true
     self:Changed()
     self.announceAt = self.announceAt or (GetTime() + 3 + math.random() * 2)
     if relayed and record.link ~= "" and not record.deleted and self.ConsiderRelayedLink then

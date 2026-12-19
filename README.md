@@ -42,7 +42,7 @@ Then use `/reload` in game. The public HTTPS clone does not require a GitHub acc
 
 ## Compatibility
 
-For **WoW 3.3.5 / Epoch Reborn**, Interface **30300**. Version **0.8.0** keeps the existing recipe protocol and exchanges recipes with **0.5.3, 0.6.0, 0.6.1 and 0.7.0**. Shared missing lists require **0.8.0 or later** at both ends. The 0.3.x/0.4.x observation format is retained. Your character can read guild members' profession links and receive shared recipes without having any professions of its own.
+For **WoW 3.3.5 / Epoch Reborn**, Interface **30300**. Version **0.8.1** keeps the existing recipe protocol and exchanges recipes with **0.5.3, 0.6.0, 0.6.1, 0.7.0 and 0.8.0**. Shared missing lists require **0.8.0 or later** at both ends. The 0.3.x/0.4.x observation format is retained. Your character can read guild members' profession links and receive shared recipes without having any professions of its own.
 
 A character in a different guild starts with that guild's own collection. Data is collected from visible professions, guild-chat links and other online collectors; it is not copied from another guild.
 
@@ -51,7 +51,7 @@ A character in a different guild starts with that guild's own collection. Data i
 1. **Left-click the minimap book** to open GuildCraft, or type **`/gc`** or **`/guildcraft`**. Right-click the book or click **?** for the guide. If you use a minimap button drawer (such as EpochTools), the book can appear inside it. Otherwise drag it around the minimap; its position is saved.
 2. Open each of your own professions. Clear filters and expand categories so all recipes are visible. They are scanned automatically. Reopen a profession after learning recipes; no scan button is required.
 3. Guildies can **link their professions in guild chat even without GuildCraft**. Links seen while you are online are saved automatically.
-4. Link reading is enabled automatically. GuildCraft reads links while its own directory stays open. It waits during combat, casting, a repeat crafting queue, held Shift/Ctrl/Alt keys or use of WoW's normal crafting window. It opens saved links one at a time, clears the linked view's filters, expands its categories, reads the recipes, restores filters where the client exposes them, and closes the imported window itself. You may briefly see the normal profession window during this process. This does not provide simultaneous use of your own crafting window and a linked profession; the game exposes a single active profession view.
+4. Link reading runs in the background, even with GuildCraft closed. It waits during combat, casting, crafting, movement, falling, taxi travel, typing, held mouse/modifier buttons, or other game windows such as bags, loot, quests, mail, the map and confirmation dialogs. It waits three seconds after movement or those interactions stop. It opens saved links one at a time, clears the linked view's filters, expands its categories, reads the recipes, restores available filters, and closes its imported window. You may briefly see the normal profession window during this process. If you start moving or open another game window during an import, it cancels its own imported view and retries later. It does not close a profession you selected yourself.
 5. GuildCraft automatically exchanges saved collections with other online GuildCraft users at login and after changes. A background check every 5-6 minutes recovers missed updates, deferring while transfers are busy. Collections remain available after their original crafters go offline. No sync button is required.
 
 The addon listens to **guild chat**, not officer chat, whispers or public channels. It cannot retrieve messages sent while no collector was online. An ordinary item link does not establish that its poster can craft the item. Forwarded profession links are attributed to the owner reported by the game, not automatically to the person who posted them.
@@ -102,7 +102,7 @@ These lists mean **not recorded**, rather than proof that nobody knows a recipe.
 
 Search and sorting work in all views. The online and own-recipe filters are disabled in Missing so they cannot make known recipes appear missing. Return to Known to use those filters again. The sliders icon contains only categories and sorting; your saved choices are retained.
 
-The first local comparison displays **Loading** and then **Preparing recipe catalogue… %**. Preparation happens in small batches. Loading waits for combat to end, and Known remains available while it runs. A failed load shows an explanation; click Missing to retry after fixing the addon dependency.
+The first local comparison displays **Loading** and then **Preparing recipe catalogue… %**. Preparation happens in small batches. Loading waits for combat to end, and Known remains available while it runs. GuildCraft loads this optional catalogue only when Missing is selected; relaying a cached missing report at login does not load it. A failed load shows an explanation; click Missing to retry after fixing the addon dependency.
 
 ### Sharing the guild missing list
 
@@ -119,6 +119,10 @@ An available update produces one local chat message per newer version per login.
 Versions older than 0.6.0 continue to share recipes; they do not have the new version-notice interface.
 
 ## Sharing observations collected at different times
+
+GuildCraft sends at most one addon message every **0.4 seconds**, with at most **254 bytes** including its prefix (about **0.6 KiB/s per sender**, before transport overhead). This limit is shared by ordinary recipes, version reports and missing lists. It is not a guild-wide or all-addons limit; simultaneous senders add up.
+
+Login, changes and a check every 5-6 minutes exchange compact revision lists. Clients request observations they lack or have an older version of. A requested observation contains that recorded profession, split into 200-byte data chunks; it is not the whole guild database on every periodic check. Missing-ID reports use 180-byte chunks. Unchanged missing reports retain their revision and are not recomputed on a timer. New recipe evidence or membership changes trigger comparison again. A report announced by 0.8.0 with only a newer timestamp reuses the already-received payload.
 
 Alice can record one guildie's recipes on Monday while Bob is offline. Bob can record another guildie's recipes on Tuesday while Alice is offline. When Alice and Bob next log in together, they exchange both collections. A third collector can later receive the combined data from either of them, without the original crafters being online.
 

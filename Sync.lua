@@ -10,6 +10,7 @@ function GC:ResetSync()
     self.versionReplyAt = nil
     self.missingIncoming, self.missingOutgoing, self.missingRequested, self.missingSentAt = nil, nil, nil, nil
     self.sharedMissingCache, self.missingCheckAt = nil, nil
+    self.missingReportDirty = true
 end
 
 function GC:Queue(message, channel, target)

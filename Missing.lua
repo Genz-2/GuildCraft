@@ -50,7 +50,8 @@ function GC:BuildMissingReport()
     table.sort(ids)
     local data, old = table.concat(ids, ","), self:MissingReport()
     if #data > MAX_BYTES or #ids > MAX_ENTRIES then return end
-    if old and old.data == data and time() - old.stamp < 900 then return end
+    self.missingReportDirty = nil
+    if old and old.data == data then return end
     self.store.missingReport = { author = self.player, stamp = time(), hash = self:Hash(data), data = data, count = #ids }
     self:AnnounceMissing()
 end
@@ -97,7 +98,15 @@ function GC:ReceiveMissing(command, f, channel, who, sender)
             bytes = Integer(f[6], MAX_BYTES), count = Integer(f[7], MAX_ENTRIES) }
         if not report.hash:match("^%d+$") or #report.hash > 10 or not report.stamp or report.stamp < 1
             or not report.bytes or not report.count or not self.verifiedMembers[report.author] then return end
-        if not Newer(report, self:MissingReport()) then return end
+        local old = self:MissingReport()
+        if not Newer(report, old) then return end
+        -- 0.8.0 collectors refresh timestamps even when the IDs are unchanged.
+        -- Reuse the complete local payload instead of requesting it again.
+        if old and report.hash == old.hash and report.bytes == #old.data and report.count == old.count then
+            self.store.missingReport = { author = report.author, stamp = report.stamp, hash = report.hash, data = old.data, count = old.count }
+            self.sharedMissingCache, self.dirty = nil, true
+            return
+        end
         if command == "MH" then
             if not self.missingRequested or now - self.missingRequested > 100 then
                 self.missingRequested = now
@@ -130,7 +139,7 @@ function GC:ReceiveMissing(command, f, channel, who, sender)
             if #data ~= r.bytes or self:Hash(data) ~= r.hash or not self:DecodeMissingIDs(data, r.count) then return end
             if Newer(r, self:MissingReport()) then
                 self.store.missingReport = { author = r.author, stamp = r.stamp, hash = r.hash, data = data, count = r.count }
-                self.sharedMissingCache = nil
+                self.sharedMissingCache, self.missingReportDirty = nil, true
             end
         end
     end
@@ -157,9 +166,8 @@ function GC:MissingTick(now)
     end
     if self.missingCheckAt and now < self.missingCheckAt then return end
     self.missingCheckAt = now + 30
-    if self.recipeCatalogue and not self.transfers[1] and not next(self.incoming) then self:BuildMissingReport() end
-    -- Cached reports survive reload and can be relayed while their original collector is offline.
-    if not self.recipeCatalogue and not self.catalogueError and self:MissingReport() and type(LootCodex) == "table" then self:EnsureRecipeCatalogue() end
+    if self.recipeCatalogue and self.missingReportDirty and not self.transfers[1] and not next(self.incoming) then self:BuildMissingReport() end
+    -- Cached ID reports can be relayed without loading the optional full catalogue at login.
     if self.sharedMissingCache and self.window and self.window:IsShown() and self.recipeView == "missingGuild" then
         self.sharedMissingCache, self.dirty = nil, true -- refresh item names as the game cache fills
     end

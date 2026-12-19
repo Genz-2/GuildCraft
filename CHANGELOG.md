@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.8.1
+
+- Keep link reading in the background, but wait for movement, typing, mouse interaction, bags and other game windows, followed by three quiet seconds.
+- Cancel only GuildCraft's own imported view if the player starts moving or opens another window; leave manually selected professions open.
+- Stop timer-based recalculation and republication of unchanged missing lists; compare again after recipe or membership changes.
+- Reuse a complete missing-list payload when a 0.8.0 collector advertises the same content with a newer timestamp.
+- Load the optional full catalogue on a Missing visit, not merely because a saved report exists at login.
+- Preserve existing synchronization, including 0.6.1 recipe collectors and 0.8.0 missing-list sharing.
+
 ## 0.8.0
 
 - Add Known / Missing tabs above Summary and a visible Guild / Me choice for missing recipes.

@@ -41,6 +41,7 @@ function GC:ApplyMembershipRoster(roster, complete)
     self.verifiedMembers = self.verifiedMembers or {}
     self.missingMembers = self.missingMembers or {}
     for name in pairs(roster) do
+        if not self.verifiedMembers[name] then self.missingReportDirty = true end
         local state = self:MemberState(name)
         state.inactive, state.checkedAt = nil, time()
         self.verifiedMembers[name], self.missingMembers[name] = true, nil
@@ -50,9 +51,11 @@ function GC:ApplyMembershipRoster(roster, complete)
         self.missingMembers = {}
         return
     end
+    if not self.hasVerifiedFullRoster then self.missingReportDirty = true end
     self.hasVerifiedFullRoster = true
     for name in pairs(self.members) do
         if name ~= self.player and not roster[name] then
+            if self.verifiedMembers[name] then self.missingReportDirty = true end
             self.verifiedMembers[name] = nil
             local first = self.missingMembers[name]
             if first and GetTime() - first >= 5 then

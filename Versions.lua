@@ -1,6 +1,6 @@
 local GC = GuildCraft
 GC.updateURL = "https://github.com/Genz-2/GuildCraft/releases/latest"
-GC.releaseNotes = "Known / Missing tabs, catalogue loading progress, and automatic guild missing-list sharing, including recipients without LootCodex."
+GC.releaseNotes = "Background link reading waits for movement and other windows. Unchanged missing lists avoid repeat work and transfers; catalogue loading stays on demand."
 
 local function Stable(value)
     if type(value) ~= "string" or #value > 24 then return end
