@@ -1,4 +1,4 @@
-GuildCraft = { version = "0.7.0", prefix = "GuildCraft2", roster = {}, peers = {} }
+GuildCraft = { version = "0.8.0", prefix = "GuildCraft2", roster = {}, peers = {} }
 local GC = GuildCraft
 local UNKNOWN_ICON = "Interface\\Icons\\INV_Misc_QuestionMark"
 GC.unknownIcon = UNKNOWN_ICON
@@ -123,6 +123,7 @@ function GC:UpdateContext()
     self.contextKey, self.guildName = key, guild
     self.rosterVerifyAt = guild and (GetTime() + 2) or nil
     self.roster, self.peers, self.rosterComplete = {}, {}, false
+    self.hasVerifiedFullRoster = nil
     self.sessionClientVersions = {}
     self.captureAttempts, self.captureRetryAt = {}, {}
     if self.ResetSync then self:ResetSync() end
@@ -286,6 +287,7 @@ GC.events:SetScript("OnUpdate", function(_, elapsed)
     GC:SyncTick(now, elapsed)
     GC:ExportTick(now)
     GC:VersionTick(now)
+    GC:CatalogueTick(now)
     GC.uiElapsed = (GC.uiElapsed or 0) + elapsed
     if GC.uiElapsed >= 0.3 then
         GC.uiElapsed = 0

@@ -50,6 +50,7 @@ function GC:ApplyMembershipRoster(roster, complete)
         self.missingMembers = {}
         return
     end
+    self.hasVerifiedFullRoster = true
     for name in pairs(self.members) do
         if name ~= self.player and not roster[name] then
             self.verifiedMembers[name] = nil

@@ -1,6 +1,6 @@
 local GC = GuildCraft
 -- Optional, read-only runtime integration with TMPZ-LootCodex by Thempz.
--- No external catalogue data is bundled, saved in GuildCraftDB, or synchronized.
+-- No provider files or full catalogue are bundled or copied into learned observations.
 local professions = {
     Alchemy = "2259", Blacksmithing = "2018", Enchanting = "7411", Engineering = "4036",
     Leatherworking = "2108", Tailoring = "3908", Cooking = "2550", ["First Aid"] = "3273",
@@ -31,18 +31,13 @@ local function Materials(data, text)
     return list
 end
 
-function GC:EnsureRecipeCatalogue()
-    if self.recipeCatalogue then return self.recipeCatalogue end
-    if type(LootCodex) ~= "table" or type(LootCodex.EnsureData) ~= "function" then
-        return nil, "Missing views require TMPZ-LootCodex by Thempz and its Data addon."
-    end
-    if InCombatLockdown() then return nil, "Leave combat to load the recipe catalogue, then choose the missing view again." end
-    local ok, ready = pcall(LootCodex.EnsureData)
-    local sources, data = LootCodexSources, LootCodexData and LootCodexData.items
-    if not ok or not ready or type(data) ~= "table" or type(sources) ~= "table" or type(sources.craft) ~= "table" then
-        return nil, "The TMPZ-LootCodex catalogue could not be loaded. Enable its Data addon and reload."
-    end
+function GC:BuildRecipeCatalogue(sources, data, progress)
     local catalogue = { professions = {}, entries = {} }
+    local processed, total = 0, self:Count(sources.craft) + #(type(sources.enchant) == "table" and sources.enchant or {})
+    local function Step()
+        processed = processed + 1
+        if progress and processed % 32 == 0 then progress(processed, total) end
+    end
     local function Add(profName, identity, recipe)
         local key = professions[profName]
         if not key then return end
@@ -81,6 +76,7 @@ function GC:EnsureRecipeCatalogue()
                 end
             end
         end
+        Step()
     end
     for _, enchant in ipairs(type(sources.enchant) == "table" and sources.enchant or {}) do
         if type(enchant) == "table" and Positive(enchant[1]) and type(enchant[2]) == "string" then
@@ -90,19 +86,73 @@ function GC:EnsureRecipeCatalogue()
                 recipeItemID = recipeItem, recipeItemName = recipeItem and Item(data, recipeItem),
                 description = type(enchant[3]) == "string" and enchant[3] or "", reagents = Materials(data, enchant[6]), catalogueOnly = true })
         end
+        Step()
     end
     if not next(catalogue.entries) then return nil, "No supported crafting entries were found in TMPZ-LootCodex." end
-    self.recipeCatalogue = catalogue
     return catalogue
+end
+
+function GC:EnsureRecipeCatalogue(retry)
+    if self.recipeCatalogue then return self.recipeCatalogue end
+    if retry then self.catalogueError = nil end
+    if self.catalogueError then return nil, self.catalogueError end
+    if not self.catalogueJob then
+        if type(LootCodex) ~= "table" or type(LootCodex.EnsureData) ~= "function" then
+            self.catalogueError = "Install TMPZ-LootCodex by Thempz and its Data addon, or receive a guild missing list from another GuildCraft user. Me requires your own catalogue and profession scan."
+            return nil, self.catalogueError
+        end
+        self.catalogueJob = { phase = "load", after = GetTime() + 0.1 }
+        self.catalogueStatus = "Loading TMPZ-LootCodex by Thempz..."
+        self.dirty = true
+    end
+    return nil, self.catalogueStatus
+end
+
+function GC:CatalogueTick(now)
+    local job = self.catalogueJob
+    if not job or now < job.after then return end
+    local function Fail(reason)
+        self.catalogueError, self.catalogueJob = reason, nil
+        self.dirty = true
+    end
+    if job.phase == "load" then
+        if InCombatLockdown() then
+            if self.catalogueStatus ~= "Waiting for combat to end before loading the catalogue..." then
+                self.catalogueStatus = "Waiting for combat to end before loading the catalogue..."
+                self.dirty = true
+            end
+            return
+        end
+        local ok, ready = pcall(LootCodex.EnsureData)
+        local sources, data = LootCodexSources, LootCodexData and LootCodexData.items
+        if not ok or not ready or type(data) ~= "table" or type(sources) ~= "table" or type(sources.craft) ~= "table" then
+            Fail("The LootCodex catalogue could not be loaded. Enable its Data addon, then click Missing to retry."); return
+        end
+        job.phase, job.after = "build", now + 0.01
+        job.worker = coroutine.create(function()
+            return self:BuildRecipeCatalogue(sources, data, function(done, total)
+                self.catalogueStatus = "Preparing recipe catalogue... " .. math.floor(done / math.max(1, total) * 100) .. "%"
+                self.dirty = true
+                coroutine.yield()
+            end)
+        end)
+        self.catalogueStatus, self.dirty = "Preparing recipe catalogue... 0%", true
+        return
+    end
+    local ok, result, reason = coroutine.resume(job.worker)
+    if not ok then Fail("The LootCodex catalogue could not be prepared. Click Missing to retry."); return end
+    if coroutine.status(job.worker) == "dead" then
+        if not result then Fail(reason or "No recipe catalogue entries were found."); return end
+        self.recipeCatalogue, self.catalogueJob, self.catalogueError = result, nil, nil
+        self.catalogueStatus, self.dirty = "Recipe catalogue ready.", true
+        self.missingCheckAt = nil
+    end
 end
 
 function GC:SetRecipeView(view)
     if view ~= "known" and view ~= "missingMe" and view ~= "missingGuild" then return end
-    if view ~= "known" then
-        local catalogue, reason = self:EnsureRecipeCatalogue()
-        if not catalogue then self:Print(reason); return end
-    end
-    self.recipeView, self.showSummary = view, false
+    if view ~= "known" then self:EnsureRecipeCatalogue(true); self.missingTarget = view end
+    self.recipeView = view
     self.selectedProf = self.selectedProf or "all"
     self.selectedRecipe, self.recipeOffset = nil, 0
     self:RefreshUI()
@@ -113,6 +163,8 @@ function GC:GetBrowseCatalogue(scope, query, onlineOnly, mineOnly, view)
     if view == "known" then return self:GetCatalogue(scope, query, onlineOnly, mineOnly) end
     local summaries = self:GetCatalogue("all", "", false, false)
     local catalogue, reason = self:EnsureRecipeCatalogue()
+    local report
+    if not catalogue and view == "missingGuild" and not self.catalogueJob then catalogue, report = self:SharedMissingCatalogue() end
     if not catalogue then return summaries, {}, reason end
     local known, own = {}, {}
     local function Index(index, profKey, recipe, entry)
@@ -171,5 +223,5 @@ function GC:GetBrowseCatalogue(scope, query, onlineOnly, mineOnly, view)
     table.sort(list, function(a, b) return a.key < b.key end)
     local note = view == "missingMe" and "Not recorded for you; based on your saved profession scans." or "Not recorded for verified guild members; unscanned recipes may be known."
     if view == "missingMe" and eligible == 0 then note = "Open your own profession window first. Missing for me requires a saved scan of that profession." end
-    return summaries, list, note
+    return summaries, list, note, report
 end

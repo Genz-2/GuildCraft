@@ -123,7 +123,8 @@ local HELP_PAGES = {
     }},
     { title = "Browsing", sections = {
         {"Find a recipe or crafter", "Choose All recipes to search across professions, or select a profession to narrow the search. Search by recipe, category, profession or crafter. Hide offline and Show my recipes filter recorded guild recipes. The sliders icon offers categories and sorting; Categories + Skill + Desc is the default. Unknown skill requirements appear last."},
-        {"Missing recipes (optional)", "Install and enable TMPZ-LootCodex by Thempz and its Data addon. In recipe options, choose Missing for me or Missing for guild. These views compare the catalogue with saved scans, so unscanned recipes may already be known. Missing for me requires a scan of your own profession. Offline guild knowledge counts, and hiding someone locally does not make their recipes missing. Choose Guild recipes to return to the ordinary view."},
+        {"Known / Missing", "Use the tabs above Summary. Known shows recorded guild recipes. Missing compares saved scans with TMPZ-LootCodex by Thempz and its Data addon. Choose Guild or Me above the content. Me requires your own catalogue and profession scan. Offline guild knowledge counts, including locally hidden members. Loading and preparation progress appear before the list is ready."},
+        {"Shared missing lists", "Open Missing with TMPZ-LootCodex by Thempz installed to generate and automatically share the guild missing list. Other GuildCraft 0.8.0+ users can receive and relay it without LootCodex. Shared lists show their original collector and date; hover the source for details. Recipients remove recipes already recorded in their own guild collection. Shared lists contain IDs, not materials or a full catalogue. Missing means not recorded, so unscanned recipes may already be known."},
         {"Items and materials", "Hover an item or reagent for its tooltip; click to inspect it. Shift-click inserts a link into an open chat edit box. View recipe opens the recipe link. Material counts compare requirements with YOUR bags."},
         {"Who can make it?", "The crafter list shows recorded recipe knowledge. Click a crafter to prepare a whisper, which you send yourself. Hover for the source and observation date. Online status comes from the guild roster; Cached means current status is unavailable."},
         {"Read the dates", "Self scan means the crafter scanned their own profession; Link means it was read from a profession link; Cache means older imported data. Recipe knowledge does not verify materials, cooldowns or availability. Known marks recipes recorded for your character."},
@@ -254,7 +255,7 @@ function GC:BuildRecipeOptions()
     local w = self.window
     local popup = CreateFrame("Frame", "GuildCraftRecipeOptions", w.recipePanel)
     w.recipeOptions = popup
-    popup:SetSize(190, 220)
+    popup:SetSize(190, 110)
     popup:SetPoint("TOPRIGHT", w.optionsButton, "BOTTOMRIGHT", 0, -4)
     popup:SetFrameLevel(w.recipePanel:GetFrameLevel() + 20)
     popup:SetClampedToScreen(true); popup:EnableMouse(true)
@@ -276,12 +277,6 @@ function GC:BuildRecipeOptions()
     popup.skill = Choice("Skill", 100, -42, 78, function() GC:SetRecipeSort("skill") end)
     popup.asc = Choice("Asc", 12, -72, 78, function() GC:SetRecipeSort(nil, "asc") end)
     popup.desc = Choice("Desc", 100, -72, 78, function() GC:SetRecipeSort(nil, "desc") end)
-    Label(popup, "RECIPES", 9, 14, -110, 150, C.muted)
-    popup.known = Choice("Guild recipes", 12, -126, 166, function() GC:SetRecipeView("known") end)
-    popup.missingMe = Choice("Missing for me", 12, -155, 166, function() GC:SetRecipeView("missingMe") end)
-    popup.missingGuild = Choice("Missing for guild", 12, -184, 166, function() GC:SetRecipeView("missingGuild") end)
-    Hint(popup.missingMe, "Missing for me", "Requires TMPZ-LootCodex by Thempz and a scan of your own profession. Lists catalogue entries not recorded for your current character.")
-    Hint(popup.missingGuild, "Missing for guild", "Requires TMPZ-LootCodex by Thempz. Lists catalogue entries not recorded for verified guild members. Unscanned recipes may already be known.")
     local divider = popup:CreateTexture(nil, "ARTWORK")
     divider:SetTexture(0.65, 0.59, 0.48, 0.4); divider:SetSize(166, 1); divider:SetPoint("TOPLEFT", 12, -38)
     local close = CreateFrame("Button", nil, popup, "UIPanelCloseButton")
@@ -304,9 +299,6 @@ function GC:RefreshRecipeOptions()
     popup.categories.check:SetChecked(self.db.groupRecipes ~= false)
     popup.name.check:SetChecked(field == "name"); popup.skill.check:SetChecked(field == "skill")
     popup.asc.check:SetChecked(direction == "asc"); popup.desc.check:SetChecked(direction == "desc")
-    local view = self.recipeView or "known"
-    popup.known.check:SetChecked(view == "known")
-    popup.missingMe.check:SetChecked(view == "missingMe"); popup.missingGuild.check:SetChecked(view == "missingGuild")
 end
 
 function GC:BuildUI()
@@ -391,38 +383,59 @@ function GC:BuildUI()
     window.recipePanel = Panel(window, 210, -98, 346, 533)
     window.detailPanel = Panel(window, 568, -98, 494, 533)
     window.profRows, window.recipeRows = {}, {}
-    window.summaryButton = Button(window.profPanel, "", 168, 43, function()
+    window.knownTab = Button(window.profPanel, "", 81, 25, function() GC:SetRecipeView("known") end)
+    window.knownTab:SetPoint("TOPLEFT", 6, -8); window.knownTab.text:SetText("Known")
+    CategorySurface(window.knownTab)
+    window.missingTab = Button(window.profPanel, "", 81, 25, function() GC:SetRecipeView(GC.missingTarget or "missingGuild") end)
+    window.missingTab:SetPoint("TOPLEFT", 93, -8); window.missingTab.text:SetText("Missing")
+    CategorySurface(window.missingTab)
+    Hint(window.knownTab, "Known recipes", "Browse recipes recorded for verified guild members.")
+    Hint(window.missingTab, "Missing recipes", "Compare saved scans with TMPZ-LootCodex by Thempz. Choose Guild or Me above the list. Unscanned recipes may already be known.")
+    window.missingGuild = Button(window, "", 76, 25, function() GC:SetRecipeView("missingGuild") end)
+    window.missingGuild:SetPoint("TOPLEFT", 568, -65); window.missingGuild.text:SetText("Guild")
+    CategorySurface(window.missingGuild)
+    window.missingMe = Button(window, "", 76, 25, function() GC:SetRecipeView("missingMe") end)
+    window.missingMe:SetPoint("TOPLEFT", 650, -65); window.missingMe.text:SetText("Me")
+    CategorySurface(window.missingMe)
+    Hint(window.missingGuild, "Missing for guild", "Not recorded for verified guild members. Offline members and locally hidden members still count as knowing a recipe.")
+    Hint(window.missingMe, "Missing for me", "Not recorded for this character. Open your own profession first so GuildCraft can save a scan.")
+    window.catalogueSource = SingleLine(Label(window, "", 9, 738, -73, 320, C.muted), 13)
+    window.catalogueSourceHint = CreateFrame("Frame", nil, window)
+    window.catalogueSourceHint:SetSize(320, 22); window.catalogueSourceHint:SetPoint("TOPLEFT", 738, -65)
+    window.catalogueSourceHint:EnableMouse(true)
+    Hint(window.catalogueSourceHint, "Missing-list source", function() return window.catalogueSourceText or "" end)
+    window.summaryButton = Button(window.profPanel, "", 168, 35, function()
         GC.showSummary = true; GC:RefreshUI()
     end)
-    window.summaryButton:SetPoint("TOPLEFT", 6, -8)
+    window.summaryButton:SetPoint("TOPLEFT", 6, -40)
     window.summaryButton.text:Hide()
     CategorySurface(window.summaryButton)
-    local summaryIcon = Icon(window.summaryButton, 28, 8, -8)
+    local summaryIcon = Icon(window.summaryButton, 24, 8, -5)
     summaryIcon:SetTexture("Interface\\Icons\\INV_Misc_Book_09")
-    SingleLine(Label(window.summaryButton, "Summary", 12, 44, -7, 115, C.accent), 15)
-    SingleLine(Label(window.summaryButton, "Guild professions", 9, 44, -25, 115, C.muted), 11)
+    SingleLine(Label(window.summaryButton, "Summary", 12, 40, -4, 119, C.accent), 15)
+    SingleLine(Label(window.summaryButton, "Guild professions", 9, 40, -20, 119, C.muted), 11)
     window.allButton = Button(window.profPanel, "", 168, 28, function() GC:SelectProfession("all") end)
-    window.allButton:SetPoint("TOPLEFT", 6, -56)
+    window.allButton:SetPoint("TOPLEFT", 6, -80)
     window.allButton.text:SetText("All recipes")
     CategorySurface(window.allButton)
-    Hint(window.allButton, "All recipes", "Browse and search across all eight supported professions. The recipe-options icon also offers optional missing-recipe views.")
-    Label(window.profPanel, "PROFESSIONS", 10, 13, -92, 154, C.muted)
+    Hint(window.allButton, "All recipes", "Browse and search across all eight supported professions in the selected Known or Missing tab.")
+    Label(window.profPanel, "PROFESSIONS", 10, 13, -118, 154, C.muted)
     window.profPanel:EnableMouseWheel(true)
     window.profPanel:SetScript("OnMouseWheel", function(_, delta)
         GC.profOffset = math.max(0, math.min(math.max(0, #(GC.profList or {}) - PROF_ROWS), (GC.profOffset or 0) - delta))
         GC:RefreshUI()
     end)
     for i = 1, PROF_ROWS do
-        local row = Button(window.profPanel, "", 168, 39, function(self)
+        local row = Button(window.profPanel, "", 168, 35, function(self)
             if not self.profKey then return end
             GC:SelectProfession(self.profKey)
         end)
-        row:SetPoint("TOPLEFT", 6, -112 - (i - 1) * 41)
+        row:SetPoint("TOPLEFT", 6, -137 - (i - 1) * 38)
         row.text:Hide()
         CategorySurface(row)
-        row.icon = Icon(row, 26, 8, -6)
-        row.name = SingleLine(Label(row, "", 11, 42, -6, 117), 14)
-        row.count = SingleLine(Label(row, "", 9, 42, -23, 117, C.muted), 11)
+        row.icon = Icon(row, 26, 8, -4)
+        row.name = SingleLine(Label(row, "", 11, 42, -4, 117), 14)
+        row.count = SingleLine(Label(row, "", 9, 42, -20, 117, C.muted), 11)
         row:SetScript("OnEnter", function(self)
             if self.profKey then
                 GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
@@ -455,7 +468,7 @@ function GC:BuildUI()
         local knob = window.optionsButton:CreateTexture(nil, "OVERLAY")
         knob:SetTexture(1, 0.82, 0, 1); knob:SetSize(3, 3); knob:SetPoint("TOPLEFT", knobX, 1 - i * 5)
     end
-    Hint(window.optionsButton, "Recipe options", "Choose categories, sorting, or missing-recipe views. Missing views use TMPZ-LootCodex by Thempz. Sorting choices are saved.")
+    Hint(window.optionsButton, "Recipe options", "Choose categories and sorting. These choices are saved for your next visit.")
     self:BuildRecipeOptions()
     window.recipePanel:EnableMouseWheel(true)
     window.recipePanel:SetScript("OnMouseWheel", function(_, delta) GC:ScrollRecipes(-delta * 3) end)
@@ -533,6 +546,16 @@ function GC:BuildUI()
     child.crafterTitle = Label(child, "", 10, 16, -300, 430, C.accent)
     child.crafterNote = Label(child, "Knows the recipe. Materials and cooldowns are not verified.", 9, 16, -316, 430, C.muted)
     self:BuildSummary()
+    window.cataloguePanel = Panel(window, 210, -98, 852, 533)
+    window.cataloguePanel:SetFrameLevel(window:GetFrameLevel() + 30)
+    window.cataloguePanel:EnableMouse(true)
+    Box(window.cataloguePanel, {0.07, 0.065, 0.055, 1})
+    window.cataloguePanel.title = Label(window.cataloguePanel, "Preparing recipes", 20, 40, -185, 772, C.accent)
+    window.cataloguePanel.title:SetJustifyH("CENTER")
+    window.cataloguePanel.status = Label(window.cataloguePanel, "", 13, 70, -227, 712, C.muted)
+    window.cataloguePanel.status:SetJustifyH("CENTER")
+    Label(window.cataloguePanel, "Known recipes remain available in the Known tab.", 11, 235, -320, 420, C.muted)
+    window.cataloguePanel:Hide()
     window.status = SingleLine(Label(window, "", 10, 20, -648, 715, C.muted), 14)
     window.versionButton = CreateFrame("Button", nil, window)
     window.versionButton:SetSize(310, 22)
@@ -556,7 +579,7 @@ function GC:BuildSummary()
     w.summaryPanel = panel
     local icon = FramedIcon(panel, 48, 23, -22)
     icon:SetTexture("Interface\\Icons\\INV_Misc_Book_09")
-    Label(panel, "Guild Crafting", 22, 89, -23, 720, C.accent)
+    panel.title = Label(panel, "Guild Crafting", 22, 89, -23, 720, C.accent)
     panel.totals = Label(panel, "", 12, 90, -54, 714, C.muted)
     local scroll = CreateFrame("ScrollFrame", "GuildCraftSummaryScroll", panel, "UIPanelScrollFrameTemplate")
     scroll:SetPoint("TOPLEFT", 16, -100)
@@ -567,11 +590,16 @@ function GC:BuildSummary()
     panel.scroll, panel.child, panel.cards = scroll, child, {}
     panel.empty = Label(panel, "No verified professions to display for this character or guild yet.\nEach guild has its own collection.\n\nOpen this character's professions with all categories visible.\nGuildies can also link their professions in guild chat.\nGuildCraft reads those links and shares with online addon users automatically.\n\nPreviously saved guild characters may be awaiting roster verification.", 13, 65, -185, 720, C.muted)
     panel.empty:SetJustifyH("CENTER")
-    Label(panel, "Choose a profession to browse its recipes, materials and guild crafters.", 11, 22, -503, 800, C.muted)
+    panel.note = Label(panel, "Choose a profession to browse its recipes, materials and guild crafters.", 11, 22, -503, 800, C.muted)
 end
 
-function GC:RefreshSummary(profList)
+function GC:RefreshSummary(profList, entries, view, report)
     local panel = self.window.summaryPanel
+    local missing = view ~= "known"
+    local counts = {}
+    for _, entry in ipairs(entries or {}) do counts[entry.profKey] = (counts[entry.profKey] or 0) + 1 end
+    panel.title:SetText(missing and (view == "missingMe" and "Missing for me" or "Missing for guild") or "Guild Crafting")
+    panel.note:SetText(missing and (report and "Shared missing list, checked against your saved guild recipes. Unscanned recipes may already be known." or "Not recorded in saved scans; unscanned recipes may already be known. TMPZ-LootCodex by Thempz.") or "Choose a profession to browse its recipes, materials and guild crafters.")
     local totalRecipes, totalCrafters = 0, 0
     for name, member in pairs(self.members) do
         for key in pairs(member.professions) do
@@ -596,15 +624,21 @@ function GC:RefreshSummary(profList)
         card.profKey = prof.key
         card.icon:SetTexture(prof.icon or self.unknownIcon)
         card.name:SetText(prof.name)
-        local count = self:Count(prof.recipes)
+        local count = missing and (counts[prof.key] or 0) or self:Count(prof.recipes)
         totalRecipes = totalRecipes + count
         local own = self.character.professions[prof.key]
         local known = own and self:Count(own.recipes) or 0
-        card.stats:SetText(count .. " shared recipes  /  " .. prof.members .. " crafters")
-        card.own:SetText(own and ("You know " .. known .. " of these recipes") or "Browse your guild's shared recipes")
+        if missing then
+            local unscanned = view == "missingMe" and not own
+            card.stats:SetText(unscanned and "No personal scan yet" or (count .. " not recorded  /  " .. (prof.catalogueCount or 0) .. (report and " shared entries" or " catalogue entries")))
+            card.own:SetText(unscanned and "Open your own profession to compare" or "Browse missing recipes")
+        else
+            card.stats:SetText(count .. " shared recipes  /  " .. prof.members .. " crafters")
+            card.own:SetText(own and ("You know " .. known .. " of these recipes") or "Browse your guild's shared recipes")
+        end
         card:Show()
     end
-    panel.totals:SetText(#profList .. " professions  /  " .. totalRecipes .. " shared recipes  /  " .. totalCrafters .. " crafters")
+    panel.totals:SetText(#profList .. " professions  /  " .. totalRecipes .. (missing and " not recorded in saved scans" or (" shared recipes  /  " .. totalCrafters .. " crafters")))
     panel.child:SetHeight(math.max(390, math.ceil(#profList / 2) * 96))
     if #profList == 0 then panel.empty:Show() else panel.empty:Hide() end
 end
@@ -621,8 +655,11 @@ function GC:RefreshUI()
     if self.showSummary then w.summaryPanel:Show(); w.search:ClearFocus() else w.summaryPanel:Hide() end
     w.online.text:SetText("Hide offline")
     w.mine.text:SetText("Show my recipes")
-    local view = self.showSummary and "known" or (self.recipeView or "known")
+    local view = self.recipeView or "known"
     local normal = view == "known"
+    SelectRow(w.knownTab, normal); SelectRow(w.missingTab, not normal)
+    SelectRow(w.missingGuild, view == "missingGuild"); SelectRow(w.missingMe, view == "missingMe")
+    if normal then w.missingGuild:Hide(); w.missingMe:Hide() else w.missingGuild:Show(); w.missingMe:Show() end
     if normal then w.online:Enable(); w.mine:Enable() else w.online:Disable(); w.mine:Disable() end
     w.online:SetBackdropBorderColor(unpack(normal and self.onlineOnly and C.accent or C.edge))
     w.mine:SetBackdropBorderColor(unpack(normal and self.mineOnly and C.accent or C.edge))
@@ -631,7 +668,27 @@ function GC:RefreshUI()
     self:RefreshRecipeOptions()
     if self.showSummary then w.recipeOptions:Hide() end
     w.automationStatus:SetText(self.db.autoLinks == false and "Automatic sharing / Link reading paused" or "Automatic sharing and link reading")
-    local professions, list, browseNotice = self:GetBrowseCatalogue(self.selectedProf, self.query, self.onlineOnly, self.mineOnly, view)
+    local scope, query, onlineOnly, mineOnly = self.selectedProf, self.query, self.onlineOnly, self.mineOnly
+    if self.showSummary then scope, query, onlineOnly, mineOnly = "all", "", false, false end
+    local professions, list, browseNotice, report = self:GetBrowseCatalogue(scope, query, onlineOnly, mineOnly, view)
+    local blocked = not normal and not self.recipeCatalogue and not report
+    w.catalogueSourceText = report and ("Shared by " .. report.author .. " / " .. date("%d %b %Y %H:%M", report.stamp) .. ". This is a snapshot of missing IDs, checked against your saved guild recipes. Install TMPZ-LootCodex by Thempz for a full local comparison and materials.") or "Local catalogue: TMPZ-LootCodex by Thempz. Guild missing lists are shared automatically with GuildCraft 0.8.0 or later."
+    w.catalogueSource:SetText(report and ("Shared: " .. report.author .. " / " .. date("%d %b %H:%M", report.stamp)) or "TMPZ-LootCodex by Thempz")
+    if normal then w.catalogueSource:Hide(); w.catalogueSourceHint:Hide() else w.catalogueSource:Show(); w.catalogueSourceHint:Show() end
+    for _, button in ipairs({w.summaryButton, w.allButton, unpack(w.profRows)}) do
+        if blocked then button:Disable() else button:Enable() end
+    end
+    w.search:EnableMouse(not blocked)
+    if blocked then
+        w.search:ClearFocus(); w.recipeOptions:Hide()
+        local incoming = view == "missingGuild" and self.missingIncoming
+        w.cataloguePanel.title:SetText(incoming and "Receiving missing recipes" or (self.catalogueError and "Catalogue unavailable" or "Preparing recipes"))
+        w.cataloguePanel.status:SetText(incoming and ("Receiving a shared list from " .. incoming.sender .. "... " .. math.floor(self:Count(incoming.chunks) / incoming.parts * 100) .. "%") or self.catalogueError or self.catalogueStatus or "Loading recipe catalogue...")
+        w.cataloguePanel:Show()
+        self:RefreshRecipeHover(true); self:RefreshStatus()
+        return
+    end
+    w.cataloguePanel:Hide()
     local profList = {}
     for _, prof in pairs(professions) do profList[#profList + 1] = prof end
     table.sort(profList, function(a, b)
@@ -643,7 +700,7 @@ function GC:RefreshUI()
     if self.selectedProf ~= "all" and (not self.selectedProf or not professions[self.selectedProf]) then
         self.selectedProf = profList[1] and profList[1].key or "all"
         self.selectedRecipe, self.recipeOffset = nil, 0
-        professions, list, browseNotice = self:GetBrowseCatalogue(self.selectedProf, self.query, self.onlineOnly, self.mineOnly, view)
+        if not self.showSummary then professions, list, browseNotice, report = self:GetBrowseCatalogue(self.selectedProf, self.query, self.onlineOnly, self.mineOnly, view) end
     end
     SelectRow(w.allButton, not self.showSummary and self.selectedProf == "all")
     self.recipeList = list
@@ -654,7 +711,7 @@ function GC:RefreshUI()
         if prof then
             row:Show(); row.name:SetText(prof.name); row.icon:SetTexture(prof.icon or self.unknownIcon)
             if not normal then
-                row.count:SetText(view == "missingMe" and not self.character.professions[prof.key] and "Scan your profession" or ((prof.catalogueCount or 0) .. " catalogue entries"))
+                row.count:SetText(view == "missingMe" and not self.character.professions[prof.key] and "Scan your profession" or ((prof.catalogueCount or 0) .. (report and " shared entries" or " catalogue entries")))
             else row.count:SetText(self:Count(prof.recipes) .. " recipes / " .. prof.members .. (prof.members == 1 and " crafter" or " crafters")) end
             SelectRow(row, not self.showSummary and prof.key == self.selectedProf)
         else row:Hide() end
@@ -662,7 +719,7 @@ function GC:RefreshUI()
     w.profSummary:SetText(#profList .. " professions" .. (#profList > PROF_ROWS and " / scroll for more" or ""))
     if self.showSummary then
         self:RefreshRecipeHover(true)
-        self:RefreshSummary(profList)
+        self:RefreshSummary(profList, list, view, report)
         self:RefreshStatus()
         return
     end
@@ -675,7 +732,7 @@ function GC:RefreshUI()
     if all then local names = {}; for _, entry in ipairs(list) do for _, c in ipairs(entry.crafters) do names[c.name] = true end end; crafterCount = self:Count(names) end
     w.recipeCount:SetText(#list .. " recipes shown  /  " .. crafterCount .. " crafters")
     if not normal then
-        w.collectionNote:SetText(view == "missingMe" and "Not recorded for you / LootCodex" or "Not recorded for guild / LootCodex")
+        w.collectionNote:SetText(report and "Shared list / not recorded for guild" or (view == "missingMe" and "Not recorded for you / LootCodex" or "Not recorded for guild / LootCodex"))
     else w.collectionNote:SetText(own and ("You know " .. self:Count(own.recipes) .. " of " .. self:Count(profession.recipes) .. " shared recipes") or "Recipes recorded by your guild's crafters") end
     local display = self:RecipeDisplayList(list)
     self.recipeDisplayList = display
@@ -744,7 +801,7 @@ function GC:RefreshDetail(entry)
     if not d.recipeButton.link then d.recipeButton:Hide() end
     local description = r.description or ""
     if entry.catalogue then
-        description = description .. (description ~= "" and "\n\n" or "") .. "Compared with TMPZ-LootCodex by Thempz. Not recorded in the saved scans; unscanned recipes may already be known. Alternative recipes that make the same item are grouped."
+        description = description .. (description ~= "" and "\n\n" or "") .. (r.sharedMissing and "From a shared guild missing list, checked against your saved guild recipes. Unscanned recipes may already be known. Install TMPZ-LootCodex by Thempz for a full local comparison, materials and skill requirements." or "Compared with TMPZ-LootCodex by Thempz. Not recorded in the saved scans; unscanned recipes may already be known. Alternative recipes that make the same item are grouped.")
     end
     d.description:SetText(description)
     local materialY = 150 + d.description:GetStringHeight()
@@ -776,7 +833,8 @@ function GC:RefreshDetail(entry)
         row:Show()
     end
     local crafterY = materialY + 53 + math.ceil(#(r.reagents or {}) / 2) * 51
-    if #(r.reagents or {}) == 0 then d.materialNote:SetText("No material requirements recorded.")
+    if r.sharedMissing then d.materialNote:SetText("Install TMPZ-LootCodex by Thempz for materials.")
+    elseif #(r.reagents or {}) == 0 then d.materialNote:SetText("No material requirements recorded.")
     else d.materialNote:SetText("Counts show what you have in your bags.") end
     d.crafterTitle:SetPoint("TOPLEFT", 16, -crafterY)
     d.crafterTitle:SetText("CAN CRAFT  /  " .. #entry.crafters)
@@ -834,6 +892,8 @@ function GC:RefreshStatus()
         state = reason and ("Link reading paused. " .. reason .. " Resumes automatically.") or "Reading a saved profession link... You can keep GuildCraft open."
     elseif total > 0 then state = string.format("Receiving guild recipes... %d%%  /  Keep playing while the sync finishes.", math.floor(received / total * 100))
     elseif self.transfers and #self.transfers > 0 then state = "Sharing saved guild recipes... Keep playing while the sync finishes."
+    elseif self.missingIncoming then state = "Receiving a shared guild missing list... " .. math.floor(self:Count(self.missingIncoming.chunks) / self.missingIncoming.parts * 100) .. "%"
+    elseif self.missingOutgoing then state = "Sharing the guild missing list... Keep playing while the sync finishes."
     elseif pending > 0 then
         local reason = self:CaptureWaitReason()
         if not self.manualCapture and self.db.autoLinks == false then reason = "Link reading is paused. Use /gc autolinks on to resume."
@@ -872,7 +932,7 @@ function GC:RefreshRecipeHover(force)
         local focus = GetMouseFocus()
         row = focus and focus.guildCraftRecipeRow and focus or nil
     end
-    if self.showSummary or not self.window or not self.window:IsShown() or not row or not row:IsShown() or not row.entry then
+    if self.showSummary or not self.window or not self.window:IsShown() or (self.window.cataloguePanel and self.window.cataloguePanel:IsShown()) or not row or not row:IsShown() or not row.entry then
         if previous and GameTooltip:IsOwned(previous) then GameTooltip:Hide() end
         self.hoverRecipeRow, self.hoverRecipeKey = nil, nil
         return

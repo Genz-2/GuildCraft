@@ -170,6 +170,14 @@ LootCodexSources={craft={
     [600101]={{'Blacksmithing',100,0,'500001:1'}},
     [700101]={{'Mining',1,0,''}},
 },enchant={{600201,'Synthetic Ward','A synthetic effect',100,0,'500001:3',125,150}}}
+function PrepareCatalogue()
+    GuildCraft:EnsureRecipeCatalogue()
+    for i=1,1000 do
+        clock=clock+.1; GuildCraft:CatalogueTick(clock)
+        if not GuildCraft.catalogueJob then break end
+    end
+    assert(GuildCraft.recipeCatalogue, GuildCraft.catalogueError)
+end
 '''
 
 
@@ -256,6 +264,7 @@ class GuildCraftTests(unittest.TestCase):
     def test_missing_catalogue_views_use_scanned_knowledge_and_never_publish_catalogue(self):
         lua = client(scan=True)
         lua.execute(CODEX_FIXTURE)
+        lua.execute('PrepareCatalogue()')
         lua.execute('''
         local g=GuildCraft; local before=g:Encode(g.character.professions['2259']); local count=g:Count(g.records)
         local _,mine=g:GetBrowseCatalogue('all','',true,true,'missingMe')
@@ -291,14 +300,151 @@ class GuildCraftTests(unittest.TestCase):
         lua = client(scan=True)
         lua.execute('''
         local g=GuildCraft; g:Toggle(); g:SelectProfession('all'); g:SetRecipeView('missingMe')
-        assert(not g.recipeView and #g.recipeList==2 and prints[#prints]:find('require TMPZ',1,true))
+        assert(g.recipeView=='missingMe' and g.window.cataloguePanel:IsShown())
+        assert(g.window.cataloguePanel.status:GetText():find('TMPZ',1,true))
+        g.window.knownTab.scripts.OnClick()
+        assert(g.recipeView=='known' and #g.recipeList==2 and not g.window.cataloguePanel:IsShown())
         ''')
         lua.execute(CODEX_FIXTURE)
         lua.execute('''
         local g=GuildCraft; combat=true; g:SetRecipeView('missingGuild')
-        assert(not g.recipeView and codexLoads==0)
+        clock=1; g:CatalogueTick(clock); g:RefreshUI()
+        assert(g.recipeView=='missingGuild' and codexLoads==0 and g.window.cataloguePanel:IsShown())
+        assert(g.window.cataloguePanel.status:GetText():find('combat',1,true))
         combat=false; LootCodex.EnsureData=function() error('unavailable provider') end
-        g:SetRecipeView('missingMe'); assert(not g.recipeView and #g.recipeList==2)
+        g:CatalogueTick(clock); g:RefreshUI(); assert(g.catalogueError and not g.catalogueJob)
+        g:SetRecipeView('known'); assert(#g.recipeList==2 and not g.window.allButton.disabled)
+        ''')
+        lua.execute(CODEX_FIXTURE)
+        lua.execute("GuildCraft:SetRecipeView('missingGuild'); PrepareCatalogue(); GuildCraft:RefreshUI(); assert(not GuildCraft.window.cataloguePanel:IsShown())")
+
+    def test_catalogue_staged_loading_tabs_summary_and_retry(self):
+        lua = client(scan=True)
+        lua.execute(CODEX_FIXTURE)
+        lua.execute('''
+        for id=1000001,1000100 do
+            LootCodexSources.craft[id]={{'Alchemy',100,0,''}}
+            LootCodexData.items[id]={'Synthetic '..id,1,1,1,1,1,0,'icon',{},'',0}
+        end
+        local g=GuildCraft; g:Toggle(); local w=g.window
+        assert(g.showSummary and w.knownTab.selection:IsShown())
+        w.missingTab.scripts.OnClick()
+        assert(g.showSummary and g.recipeView=='missingGuild' and codexLoads==0)
+        assert(w.cataloguePanel:IsShown() and w.allButton.disabled)
+        clock=.2; g.events.scripts.OnUpdate(g.events,.2)
+        assert(codexLoads==1 and not g.recipeCatalogue and g.catalogueJob.phase=='build')
+        clock=.4; g.events.scripts.OnUpdate(g.events,.2)
+        assert(not g.recipeCatalogue and w.cataloguePanel.status:GetText():find('%%'))
+        PrepareCatalogue(); g:RefreshUI()
+        assert(not w.cataloguePanel:IsShown() and not w.allButton.disabled and codexLoads==1)
+        assert(w.summaryPanel.title:GetText()=='Missing for guild')
+        assert(w.summaryPanel.totals:GetText():find('103 not recorded',1,true))
+        w.missingMe.scripts.OnClick()
+        assert(w.summaryPanel.title:GetText()=='Missing for me')
+        assert(w.summaryPanel.totals:GetText():find('101 not recorded',1,true))
+        w.allButton.scripts.OnClick(); assert(#g.recipeList==101)
+        w.knownTab.scripts.OnClick(); assert(#g.recipeList==2)
+        w.missingTab.scripts.OnClick(); assert(g.recipeView=='missingMe' and #g.recipeList==101)
+        for _, row in ipairs(w.profRows) do assert(-row.point[3]+row.height<466,'profession buttons fit above Characters') end
+        ''')
+
+    def test_shared_missing_report_without_codex_relays_and_keeps_known_recipes_separate(self):
+        alice, bob = client(scan=True), client('Bob')
+        alice.execute(CODEX_FIXTURE)
+        alice.execute('PrepareCatalogue(); GuildCraft:BuildMissingReport(); assert(GuildCraft.store.missingReport.count==3)')
+        network({'Alice':alice,'Bob':bob}, steps=260)
+        bob.execute('''
+        local g=GuildCraft; assert(g:MissingReport() and g:MissingReport().author=='Alice')
+        assert(not LootCodex and not g.recipeCatalogue)
+        g:Toggle(); g:SetRecipeView('missingGuild'); g:SelectProfession('all')
+        assert(#g.recipeList==3 and not g.window.cataloguePanel:IsShown())
+        assert(g.window.catalogueSource:GetText():find('Alice',1,true))
+        for _, r in ipairs(g.recipeList) do assert(r.recipe.sharedMissing and #r.crafters==0) end
+        local _, known=g:GetCatalogue('all','',false,false); assert(#known==2)
+        local before=g:Count(g.records)
+        local snapshot=GuildCraftAPI.GetSnapshot()
+        assert(not snapshot.missingReport and g:Count(g.records)==before)
+        assert(g.store.missingReport.data:match('^[%d,:is]+$'),'only IDs, not provider text or materials, are shared')
+        g:SetRecipeView('missingMe'); assert(g.window.cataloguePanel:IsShown())
+        g:SetRecipeView('missingGuild')
+        local prof={name='Alchemy',rank=200,maxRank=300,scanned=epoch,recipes={
+            s50001={name='Newly known',spellID=50001,itemID=500101,minMade=1,maxMade=1,reagents={}}
+        }}
+        g.character.professions['2259']=prof
+        g:PublishProfession('Bob','2259',prof,'self',{observedAt=epoch})
+        g:RefreshUI(); assert(#g.recipeList==2,'local knowledge removes entries from a shared missing list')
+        ''')
+        relog(bob)
+        carol=client('Carol')
+        network({'Bob':bob,'Carol':carol}, steps=260, start=270)
+        carol.execute('''
+        local g=GuildCraft; assert(g:MissingReport().author=='Alice')
+        local _,list=g:GetBrowseCatalogue('all','',false,false,'missingGuild'); assert(#list==2)
+        guild='Other Guild'; g:UpdateContext(); g:UpdateRoster()
+        assert(not g:MissingReport() and not g.missingIncoming and not g.missingOutgoing)
+        local _,other=g:GetBrowseCatalogue('all','',false,false,'missingGuild'); assert(#other==0)
+        ''')
+
+    def test_missing_report_transfer_is_atomic_validated_and_empty_reports_replace_old(self):
+        lua=client()
+        lua.execute('''
+        local g=GuildCraft
+        local function Receive(message,who,channel) g:Receive(g.prefix,message,channel or 'GUILD',who or 'Bob') end
+        local data='2259:i500101,7411:s600201'; local hash=g:Hash(data)
+        Receive(g:Fields('MB',1,hash,epoch,'Bob',#data,2,1,'1-0'),'Stranger')
+        assert(not g.missingIncoming)
+        Receive(g:Fields('MB',1,hash,epoch,'Bob',#data,2,1,'1-0'))
+        assert(g.missingIncoming and not g:MissingReport())
+        Receive(g:Fields('MD','1-0',1,data),'Carol'); assert(not g:MissingReport())
+        Receive(g:Fields('MD','1-0',1,data)); assert(g:MissingReport().count==2)
+        Receive(g:Fields('MB',1,'123',epoch+1,'Bob',3,1,1,'2-0'))
+        Receive(g:Fields('MD','2-0',1,'bad')); assert(g:MissingReport().count==2)
+        assert(not g:DecodeMissingIDs('2259:i0',1))
+        assert(not g:DecodeMissingIDs('9999:i1',1))
+        assert(not g:DecodeMissingIDs('2259:i1,2259:i1',2))
+        Receive(g:Fields('MB',1,g:Hash(''),epoch+2,'Bob',0,0,1,'3-0'))
+        Receive(g:Fields('MD','3-0',1,'')); assert(g:MissingReport().count==0)
+        g:Toggle(); g:SetRecipeView('missingGuild')
+        assert(not g.window.cataloguePanel:IsShown() and g.window.summaryPanel.totals:GetText():find('0 not recorded',1,true))
+        g.verifiedMembers.Bob=nil; g:RefreshUI(); assert(g.window.cataloguePanel:IsShown())
+        ''')
+
+    def test_070_ignores_missing_reports_and_keeps_recipe_sync(self):
+        alice, bob = client(scan=True), client('Bob',scan=True,legacy='v0.7.0')
+        alice.execute(CODEX_FIXTURE)
+        alice.execute('PrepareCatalogue(); GuildCraft:BuildMissingReport()')
+        network({'Alice':alice,'Bob':bob},steps=200)
+        for lua in (alice,bob):
+            lua.execute("assert(GuildCraft.members.Alice.professions['2259'] and GuildCraft.members.Bob.professions['2259'])")
+        bob.execute('assert(not GuildCraft.store.missingReport)')
+
+    def test_large_shared_missing_transfer_recovers_dropped_packet_and_cancels_on_guild_change(self):
+        alice,bob=client(),client('Bob')
+        alice.execute('''
+        local g=GuildCraft; local ids={}
+        for id=1000001,1000200 do ids[#ids+1]='2259:i'..id end
+        local data=table.concat(ids,',')
+        g.store.missingReport={author='Alice',stamp=epoch,hash=g:Hash(data),data=data,count=200}
+        ''')
+        lost=[]
+        def drop(who, recipient, message):
+            if who=='Alice' and recipient=='Bob' and message.startswith('MD~') and not lost:
+                lost.append(message)
+                return True
+            return False
+        network({'Alice':alice,'Bob':bob},steps=180,drop=drop)
+        self.assertTrue(lost)
+        bob.execute('assert(not GuildCraft:MissingReport(),"incomplete data must not replace a report")')
+        network({'Alice':alice,'Bob':bob},steps=850,start=180)
+        bob.execute('assert(GuildCraft:MissingReport().count==200)')
+        alice.execute('''
+        local g=GuildCraft; local r=g:MissingReport()
+        g.missingSentAt=nil; g:Receive(g.prefix,g:Fields('MW',1,r.hash),'WHISPER','Bob')
+        assert(g.missingOutgoing)
+        guild='Other Guild'; g:UpdateContext(); g:UpdateRoster(); sent={}
+        assert(not g.missingOutgoing and not g:MissingReport())
+        for i=1,80 do clock=clock+.5; g:SyncTick(clock,.5) end
+        for _,p in ipairs(sent) do assert(not p[2]:match('^M[HBD]~'),'old guild reports must not leak') end
         ''')
 
     def test_client_versions_are_direct_guild_scoped_and_cached(self):

@@ -2,7 +2,7 @@
 ## Title: GuildCraft
 ## Notes: Browse your guild's shared professions, recipes, materials and crafters. /gc
 ## Author: Genzin
-## Version: 0.7.0
+## Version: 0.8.0
 ## OptionalDeps: TMPZ-LootCodex
 ## SavedVariables: GuildCraftDB, GuildCraftExportJSON
 
@@ -11,6 +11,7 @@ Versions.lua
 RecipeSkills.lua
 Browse.lua
 Catalogue.lua
+Missing.lua
 Store.lua
 Members.lua
 Scanner.lua

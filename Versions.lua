@@ -1,6 +1,6 @@
 local GC = GuildCraft
 GC.updateURL = "https://github.com/Genz-2/GuildCraft/releases/latest"
-GC.releaseNotes = "Search all professions; optional Missing for me and Missing for guild views using your installed TMPZ-LootCodex catalogue."
+GC.releaseNotes = "Known / Missing tabs, catalogue loading progress, and automatic guild missing-list sharing, including recipients without LootCodex."
 
 local function Stable(value)
     if type(value) ~= "string" or #value > 24 then return end

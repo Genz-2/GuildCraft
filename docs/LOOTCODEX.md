@@ -2,7 +2,7 @@
 
 GuildCraft's missing-recipe views read the player's installed **TMPZ-LootCodex by Thempz** and its Data addon. GuildCraft does not distribute LootCodex files, change them, or copy its catalogue into saved or shared profession observations. Install the original addons separately.
 
-The adapter calls the exposed `LootCodex.EnsureData` function on first use, then reads the loaded item and crafting tables. The current integration supports the data layout shipped with TMPZ-LootCodex 2.0. It can be used without opening LootCodex's window. Loading is deferred during combat. If the addon or its data is unavailable, the ordinary guild directory and All recipes search remain available.
+The adapter calls the exposed `LootCodex.EnsureData` function on first use, then reads the loaded item and crafting tables. The current integration supports the data layout shipped with TMPZ-LootCodex 2.0. It can be used without opening LootCodex's window. Loading is deferred during combat and starts after the loading message can be displayed. Normalization uses a coroutine, yielding every 32 source rows with a percentage indicator. If the addon or its data is unavailable, Known and All recipes remain available; Missing → Guild can use a received missing-list report instead.
 
 Only GuildCraft's eight supported professions are included. Entries whose output item is marked hidden are excluded. Material names, icons and recipe-item links are used when present. A positive learn-rank value supplies required skill; a yellow or grey difficulty threshold is not substituted for an unknown learn requirement. Unknown requirements are sorted last.
 
@@ -10,4 +10,12 @@ Crafted items are compared by profession and output item ID because the catalogu
 
 Missing for me uses only professions scanned for the current character. Missing for guild uses recorded knowledge from verified guild members, including offline or locally hidden members; hidden crafters stay hidden in result details. Former and unverified members do not establish current guild coverage. Both views describe entries not recorded in the available scans, which may be incomplete or outdated.
 
-The normalized view is held in memory until reload. It is never inserted into `GuildCraftDB` as learned recipes, relayed to guild members, or included in profession exports. Existing saved observations and the recipe wire format are unchanged. Integration checks use synthetic fixtures rather than redistributing catalogue data.
+The normalized full catalogue is held in memory until reload. It is never inserted into `GuildCraftDB` as learned recipes or included in profession exports. Existing saved observations and the recipe wire format are unchanged. Integration checks use synthetic fixtures rather than redistributing catalogue data.
+
+## Shared missing reports (0.8.0+)
+
+A collector with a loaded local catalogue and a verified full roster computes a separate missing-ID snapshot. The report contains only profession IDs and crafted item IDs or enchant spell IDs, with collector, timestamp, count and a transfer checksum. Provider names, descriptions, materials, skill requirements and the full catalogue are not transmitted. The report is stored separately as `store.missingReport` within its realm/guild collection; it is not recipe-ownership evidence.
+
+`MH` advertises a report, `MW` requests it, and `MB`/`MD` transfer the bounded payload through GuildCraft's paced sender. Only verified guild senders and verified original collectors are accepted. Parts are checked and committed atomically. An empty complete report replaces an old list; partial or invalid data does not. Interrupted transfers expire and a later periodic sync retries. Guild changes cancel all pending report packets. Older clients ignore these commands and continue using the existing recipe protocol.
+
+The latest complete report can be relayed with its original collector and timestamp. Clients without LootCodex resolve display names/icons through the game cache and remove entries already known in their own verified guild collection. Such a report is a dated subset of catalogue entries, not a replacement for the catalogue: a receiver cannot infer newly missing entries or a complete personal missing list. The local catalogue takes precedence when available. Shared-report source/date and limited coverage are visible in the interface.

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.8.0
+
+- Add Known / Missing tabs above Summary and a visible Guild / Me choice for missing recipes.
+- Show loading, preparation and transfer progress; build the local catalogue in small batches.
+- Show Summary totals for the selected view and preserve category and sort preferences.
+- Automatically share separate guild missing-list snapshots, including recipients without LootCodex; retain collector/date and allow later relaying.
+- Recheck shared entries against locally recorded guild knowledge without adding them to learned recipes or exports.
+- Retain ordinary recipe synchronization with 0.5.3, 0.6.0, 0.6.1 and 0.7.0.
+
 ## 0.7.0
 
 - Add All recipes to browse and search across the eight professions, with profession-aware results and categories.

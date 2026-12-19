@@ -8,6 +8,8 @@ function GC:ResetSync()
     self.lastSync, self.announceAt, self.manifestIDs, self.manifestRefresh, self.autoSyncAt = nil, nil, nil, nil, nil
     self.sendElapsed, self.lastWasManifest = 0, false
     self.versionReplyAt = nil
+    self.missingIncoming, self.missingOutgoing, self.missingRequested, self.missingSentAt = nil, nil, nil, nil
+    self.sharedMissingCache, self.missingCheckAt = nil, nil
 end
 
 function GC:Queue(message, channel, target)
@@ -52,6 +54,7 @@ function GC:RequestSync(quiet)
     self:Announce()
     self:AnnounceVersion()
     self:AnnounceClientVersion()
+    self:AnnounceMissing()
     if GuildRoster then GuildRoster() end
     if not quiet then self:Print("Requested saved guild observations, including data collected by other players. Large collections take a few minutes.") end
 end
@@ -109,7 +112,9 @@ function GC:Receive(prefix, message, channel, sender)
         return
     end
     local f = self:ReadFields(message)
-    if command == "V" then
+    if command == "MH" or command == "MW" or command == "MB" or command == "MD" then
+        self:ReceiveMissing(command, f, channel, who, sender)
+    elseif command == "V" then
         self:ReceiveVersion(f, channel)
     elseif command == "I" then
         self:ReceiveClientVersion(f, channel, who)
@@ -119,6 +124,7 @@ function GC:Receive(prefix, message, channel, sender)
             self.versionReplyAt = now
             self:AnnounceVersion()
             self:AnnounceClientVersion()
+            self:AnnounceMissing()
         end
     elseif command == "H" and channel == "GUILD" and (#f - 1) % 3 == 0 then
         for i = 2, #f, 3 do
@@ -155,9 +161,10 @@ end
 
 function GC:SyncTick(now, elapsed)
     if not self.guildName then return end
+    self:MissingTick(now)
     if self.helloAt and now >= self.helloAt then self.helloAt = nil; self:RequestSync(true) end
     if self.autoSyncAt and now >= self.autoSyncAt then
-        if not self.transfers[1] and not next(self.incoming) and not self.manifestIDs and #self.controls == 0 then
+        if not self.transfers[1] and not next(self.incoming) and not self.missingOutgoing and not self.missingIncoming and not self.manifestIDs and #self.controls == 0 then
             self:RequestSync(true)
         else self.autoSyncAt = now + 30 end
     end
@@ -192,6 +199,7 @@ function GC:SyncTick(now, elapsed)
         end
         packet, self.lastWasManifest = { message, "GUILD" }, false
     end
+    if not packet then packet = self:MissingPacket() end
     -- Keeping the queue here lets a guild change cancel every unsent packet.
     if packet and GetGuildInfo("player") == self.guildName and #packet[1] <= MAX then
         SendAddonMessage(self.prefix, packet[1], packet[2], packet[3])
