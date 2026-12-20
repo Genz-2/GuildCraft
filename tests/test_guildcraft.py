@@ -334,7 +334,7 @@ class GuildCraftTests(unittest.TestCase):
         clock=1; g:CatalogueTick(clock); g:RefreshUI()
         assert(g.recipeView=='missingGuild' and codexLoads==0 and g.window.cataloguePanel:IsShown())
         assert(g.window.cataloguePanel.status:GetText():find('combat',1,true))
-        combat=false; LootCodex.EnsureData=function() error('unavailable provider') end
+        combat=false; LootCodexData=nil; LoadAddOn=function() error('unavailable provider') end
         g:CatalogueTick(clock); g:RefreshUI(); assert(g.catalogueError and not g.catalogueJob)
         g:SetRecipeView('known'); assert(#g.recipeList==2 and not g.window.allButton.disabled)
         ''')
@@ -355,11 +355,11 @@ class GuildCraftTests(unittest.TestCase):
         assert(g.showSummary and g.recipeView=='missingGuild' and codexLoads==0)
         assert(w.cataloguePanel:IsShown() and w.allButton.disabled)
         clock=.2; g.events.scripts.OnUpdate(g.events,.2)
-        assert(codexLoads==1 and not g.recipeCatalogue and g.catalogueJob.phase=='build')
+        assert(codexLoads==0 and not g.recipeCatalogue and g.catalogueJob.phase=='build','loaded raw data does not require LootCodex search indexes')
         clock=.4; g.events.scripts.OnUpdate(g.events,.2)
         assert(not g.recipeCatalogue and w.cataloguePanel.status:GetText():find('%%'))
         PrepareCatalogue(); g:RefreshUI()
-        assert(not w.cataloguePanel:IsShown() and not w.allButton.disabled and codexLoads==1)
+        assert(not w.cataloguePanel:IsShown() and not w.allButton.disabled and codexLoads==0)
         assert(w.summaryPanel.title:GetText()=='Missing for guild')
         assert(w.summaryPanel.totals:GetText():find('103 not recorded',1,true))
         w.missingMe.scripts.OnClick()
@@ -369,6 +369,156 @@ class GuildCraftTests(unittest.TestCase):
         w.knownTab.scripts.OnClick(); assert(#g.recipeList==2)
         w.missingTab.scripts.OnClick(); assert(g.recipeView=='missingMe' and #g.recipeList==101)
         for _, row in ipairs(w.profRows) do assert(-row.point[3]+row.height<466,'profession buttons fit above Characters') end
+        ''')
+
+    def test_missing_uses_raw_provider_data_after_visible_loading_state(self):
+        lua=client(scan=True)
+        lua.execute(CODEX_FIXTURE)
+        lua.execute('''
+        local g=GuildCraft; local data=LootCodexData; LootCodexData=nil
+        local learned={'Learned recipe output',1,1,1,'Consumable','Flasks',0,'icon',{},'',0}
+        LootCodexLog={items={[500101]=learned}}
+        local loads=0
+        LootCodex.EnsureData=function() error('full provider search indexes must not be built') end
+        LoadAddOn=function(name)
+            assert(name=='TMPZ-LootCodex_Data')
+            assert(g.window.cataloguePanel:IsShown() and g.window.missingProgress:IsShown())
+            assert(g.window.cataloguePanel.status:GetText():find('Loading',1,true))
+            loads=loads+1; LootCodexData=data; return true
+        end
+        g:Toggle(); g:SetRecipeView('missingGuild')
+        assert(loads==0 and g.window.cataloguePanel:IsShown(),'show status before loading any addon data')
+        clock=.1;g:CatalogueTick(clock);assert(loads==0)
+        PrepareCatalogue();g:RefreshUI()
+        assert(loads==1 and not g.window.cataloguePanel:IsShown())
+        assert(g.window.missingStatus:GetText():find('Ready',1,true) and not g.window.missingProgress:IsShown())
+        g:SetRecipeView('known');g:SetRecipeView('missingGuild');assert(loads==1)
+        assert(LootCodexData==data and codexLoads==0)
+        local r=g.recipeCatalogue.entries['2259:i500101'].recipe
+        assert(r.name=='Learned recipe output' and r.category=='Flasks')
+        assert(LootCodexLog.items[500101]==learned and learned[6]=='Flasks')
+        assert(data.items[500101][1]=='Synthetic Missing Potion' and #data.enum.subclass==2,'provider tables and learned data stay unchanged')
+        ''')
+
+    def test_large_missing_comparison_is_incremental_cached_and_context_safe(self):
+        lua=client(scan=True)
+        lua.execute(CODEX_FIXTURE)
+        lua.execute('''
+        local g=GuildCraft
+        for id=1000001,1001500 do
+            LootCodexSources.craft[id]={{'Alchemy',100,0,''}}
+            LootCodexData.items[id]={'Synthetic '..id,1,1,1,1,1,0,'icon',{},'',0}
+        end
+        PrepareCatalogue()
+        for i=1,50 do
+            local name='Crafter'..i
+            local prof={name='Alchemy',rank=300,maxRank=300,scanned=epoch,recipes={}}
+            for j=1,300 do prof.recipes['s'..j]={name='Recipe '..j,itemID=1000000+j,spellID=j,category='Potions',reagents={}} end
+            g.members[name]={professions={['2259']=prof}};g.verifiedMembers[name]=true
+        end
+        local builds=0;local build=g.BuildMissingComparison
+        g.BuildMissingComparison=function(self,...) builds=builds+1;return build(self,...) end
+        g:Toggle();g:SelectProfession('all');g:SetRecipeView('missingGuild')
+        local w=g.window;local job=g.missingComparisonJob
+        assert(job and job.checked<=256 and w.cataloguePanel:IsShown())
+        assert(w.missingStatus:GetText():find('Checking',1,true))
+        assert(w.missingProgress:IsShown() and w.cataloguePanel.progress:IsShown())
+        g:BuildMissingReport();assert(not g:MissingReport(),'pending comparison must never announce an empty report')
+        local ticks=0
+        while g.missingComparisonJob do
+            local before=job.checked;g:MissingComparisonTick();ticks=ticks+1
+            assert(job.checked-before<=256,'bounded work per frame')
+            assert(ticks<1000)
+        end
+        g:RefreshUI();assert(#g.recipeList==1203 and not w.cataloguePanel:IsShown())
+        assert(builds==1 and ticks>1)
+        local cache=g.missingComparison
+        local _,list=g:GetBrowseCatalogue('all','',false,false,'missingGuild')
+        local rows=g:RecipeDisplayList(list)
+        local oldCatalogue=g.GetCatalogue
+        g.GetCatalogue=function() error('missing must not rebuild the complete known catalogue') end
+        for i=1,20 do
+            g:ScrollRecipes(3);g:RefreshStatus()
+            assert(g:GetMissingComparison(g.recipeCatalogue)==cache)
+        end
+        assert(builds==1 and g:RecipeDisplayList(list)==rows,'scrolling reuses comparison and sorted rows')
+        g:GetBrowseCatalogue('all','synthetic',false,false,'missingGuild')
+        g:SetRecipeView('missingMe');assert(builds==1 and #g.recipeList==1501)
+        g.db.recipeSort='name';assert(g:RecipeDisplayList(list)~=rows)
+        rows=g:RecipeDisplayList(list);g.db.groupRecipes=false;assert(g:RecipeDisplayList(list)~=rows)
+        g:BuildMissingReport();assert(g:MissingReport().count==1203)
+        local report=g:MissingReport()
+        g.verifiedMembers.Crafter1=nil
+        local _,_,_,_,pending=g:GetBrowseCatalogue('all','',false,false,'missingGuild')
+        assert(pending and g.missingComparisonJob and builds==2)
+        g:BuildMissingReport();assert(g:MissingReport()==report)
+        g.GetCatalogue=oldCatalogue
+        guild='Other Guild';g:UpdateContext();g:UpdateRoster()
+        assert(not g.missingComparison and not g.missingComparisonJob and not g:MissingReport())
+        for i=1,20 do g:MissingComparisonTick() end
+        assert(not g:MissingReport(),'cancelled guild work must never publish to the new guild')
+        ''')
+
+    def test_missing_sync_progress_does_not_rebuild_ready_lists(self):
+        lua=client(scan=True)
+        lua.execute(CODEX_FIXTURE)
+        lua.execute('''
+        local g=GuildCraft;PrepareCatalogue();g:Toggle();g:SetRecipeView('missingGuild')
+        local w=g.window;local cache=g.missingComparison
+        local old=g.BuildMissingComparison;g.BuildMissingComparison=function() error('status must not compare again') end
+        local data=string.rep('x',540)
+        g:Receive(g.prefix,g:Fields('MB',1,'123',epoch,'Bob',#data,3,3,'100-0'),'GUILD','Bob')
+        g:RefreshUI();g.dirty=false
+        g:Receive(g.prefix,g:Fields('MD','100-0',1,data:sub(1,180)),'GUILD','Bob')
+        assert(not g.dirty,'intermediate network chunks only update progress, not the whole UI')
+        g:RefreshStatus()
+        assert(w.missingStatus:GetText():find('33%%') and w.missingProgress:IsShown())
+        assert(not w.cataloguePanel:IsShown() and g.missingComparison==cache,'ready list stays usable during sync')
+        g.missingIncoming=nil;g.missingOutgoing={next=3,parts=4};g:RefreshStatus()
+        assert(w.missingStatus:GetText():find('Sharing',1,true) and w.missingStatus:GetText():find('50%%'))
+        g.missingOutgoing=nil;g.incoming={a={count=1,parts=4}};g:RefreshStatus()
+        assert(w.missingStatus:GetText():find('Receiving guild recipes',1,true) and w.missingStatus:GetText():find('25%%'))
+        g.incoming={};g.missingRequested=clock;g:RefreshStatus()
+        assert(w.missingStatus:GetText():find('Waiting',1,true))
+        clock=clock+101;g:RefreshStatus();assert(w.missingStatus:GetText():find('Ready',1,true))
+        assert(not w.missingProgress:IsShown())
+        g:SetRecipeView('known');assert(not w.missingStatus:IsShown())
+        g.BuildMissingComparison=old
+        ''')
+
+    def test_shared_missing_names_load_in_batches_and_complete_cache_is_reused(self):
+        lua=client()
+        lua.execute('''
+        local g=GuildCraft;local ids={}
+        for i=1,1000 do ids[#ids+1]='2259:i'..(500000+i) end
+        local data=table.concat(ids,',')
+        g.store.missingReport={author='Bob',stamp=epoch,hash=g:Hash(data),data=data,count=1000}
+        local calls=0;local info=GetItemInfo
+        GetItemInfo=function(id) calls=calls+1;return info(id) end
+        g:Toggle();g:SetRecipeView('missingGuild')
+        assert(g.sharedCatalogueJob and calls==128 and g.window.cataloguePanel:IsShown())
+        while g.sharedCatalogueJob do
+            local before=calls;g:SharedCatalogueTick();assert(calls-before<=128)
+        end
+        g:RefreshUI()
+        while g.missingComparisonJob do g:MissingComparisonTick() end
+        g:RefreshUI();assert(#g.recipeList==1000 and not g.window.cataloguePanel:IsShown())
+        local cache=g.sharedMissingCache;local comparison=g.missingComparison;local before=calls
+        for i=1,10 do clock=clock+30;g:MissingTick(clock);g:SharedNameTick(clock);g:RefreshUI() end
+        assert(g.sharedMissingCache==cache and g.missingComparison==comparison and calls==before)
+        -- Resolving an initially uncached item updates names and search, without
+        -- re-fetching every already resolved entry or changing saved IDs.
+        local original=data
+        g.sharedMissingCache=nil;g.missingComparison=nil
+        GetItemInfo=function(id) if id==500001 then return nil end;return info(id) end
+        g:RefreshUI();while g.sharedCatalogueJob do g:SharedCatalogueTick() end
+        g:RefreshUI();while g.missingComparisonJob do g:MissingComparisonTick() end
+        g:RefreshUI();assert(#g.sharedMissingCache.unresolved==1)
+        GetItemInfo=function(id) calls=calls+1;if id==500001 then return 'Newly cached item' end;return info(id) end
+        before=calls;g:SharedNameTick(clock);assert(calls-before==1)
+        g:RefreshUI();while g.missingComparisonJob do g:MissingComparisonTick() end
+        local _,list=g:GetBrowseCatalogue('all','Newly cached',false,false,'missingGuild')
+        assert(#list==1 and #g.sharedMissingCache.unresolved==0 and g.store.missingReport.data==original)
         ''')
 
     def test_shared_missing_report_without_codex_relays_and_keeps_known_recipes_separate(self):
@@ -474,7 +624,7 @@ class GuildCraftTests(unittest.TestCase):
         ''')
 
     def test_061_and_080_still_exchange_recipes_with_quieter_build(self):
-        for tag in ('v0.6.1','v0.8.0'):
+        for tag in ('v0.6.1','v0.8.0','v0.9.0'):
             with self.subTest(version=tag):
                 alice,bob=client(scan=True),client('Bob',scan=True,legacy=tag)
                 alice.execute(CODEX_FIXTURE)

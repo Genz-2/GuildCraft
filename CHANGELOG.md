@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.9.1
+
+- Load only LootCodex data needed by Missing, avoiding the full item-search index while retaining valid learned item overrides read-only.
+- Cache guild/personal comparisons, searches and sorted rows; reuse them when reopening, scrolling or updating status.
+- Compare saved recipes in bounded steps and cancel old work on guild changes. Never publish an unfinished comparison as an empty report.
+- Show a yellow progress bar and clear loading, comparison, receiving, sharing and ready states. Keep ready lists usable during background sync.
+- Resolve shared-list names in batches and retry only uncached names; avoid full-list redraws for intermediate sync packets.
+- Retain the Characters table, saved observations, preferences, manual profession opening and existing synchronization protocol.
+
 ## 0.9.0
 
 - Organize Characters into aligned columns for name, status, professions, addon version, roster check and actions.

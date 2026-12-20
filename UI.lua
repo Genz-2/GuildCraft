@@ -59,6 +59,27 @@ local function Panel(parent, x, y, width, height)
     Box(panel)
     return panel
 end
+local function Progress(parent, x, y, width, height)
+    local bar = CreateFrame("Frame", nil, parent)
+    bar:SetPoint("TOPLEFT", x, y); bar:SetSize(width, height)
+    bar.background = bar:CreateTexture(nil, "BACKGROUND")
+    bar.background:SetTexture(0.18, 0.16, 0.1, 1)
+    bar.background:SetPoint("TOPLEFT", 0, 0); bar.background:SetSize(width, height)
+    bar.fill = bar:CreateTexture(nil, "ARTWORK")
+    bar.fill:SetTexture(1, 0.82, 0, 1); bar.fill:SetHeight(height)
+    return bar
+end
+local function UpdateProgress(bar, value)
+    local width = bar:GetWidth()
+    bar.fill:ClearAllPoints()
+    if value then
+        bar.fill:SetPoint("TOPLEFT", 0, 0)
+        bar.fill:SetWidth(math.max(1, width * math.max(0, math.min(1, value))))
+    else
+        bar.fill:SetPoint("TOPLEFT", (width * 0.8) * (GetTime() % 1), 0)
+        bar.fill:SetWidth(width * 0.2)
+    end
+end
 local function Icon(parent, size, x, y)
     local icon = parent:CreateTexture(nil, "ARTWORK")
     icon:SetSize(size, size)
@@ -123,7 +144,7 @@ local HELP_PAGES = {
     }},
     { title = "Browsing", sections = {
         {"Find a recipe or crafter", "Choose All recipes to search across professions, or select a profession to narrow the search. Search by recipe, category, profession or crafter. Hide offline and Show my recipes filter recorded guild recipes. The sliders icon offers categories and sorting; Categories + Skill + Desc is the default. Unknown skill requirements appear last."},
-        {"Known / Missing", "Use the tabs above Summary. Known shows recorded guild recipes. Missing compares saved scans with TMPZ-LootCodex by Thempz and its Data addon. Choose Guild or Me above the content. Me requires your own catalogue and profession scan. Offline guild knowledge counts, including locally hidden members. Loading and preparation progress appear before the list is ready."},
+        {"Known / Missing", "Use the tabs above Summary. Known shows recorded guild recipes. Missing compares saved scans with TMPZ-LootCodex by Thempz and its Data addon. Choose Guild or Me above the content. Me requires your own catalogue and profession scan. Offline guild knowledge counts, including locally hidden members. A yellow progress bar shows loading, comparison and guild sync. Ready comparisons are reused for faster browsing; new saved data refreshes them."},
         {"Shared missing lists", "Open Missing with TMPZ-LootCodex by Thempz installed to generate and automatically share the guild missing list. Other GuildCraft 0.8.0+ users can receive and relay it without LootCodex. Shared lists show their original collector and date; hover the source for details. Recipients remove recipes already recorded in their own guild collection. Shared lists contain IDs, not materials or a full catalogue. Missing means not recorded, so unscanned recipes may already be known."},
         {"Items and materials", "Hover an item or reagent for its tooltip; click to inspect it. Shift-click inserts a link into an open chat edit box. View recipe opens the recipe link. Material counts compare requirements with YOUR bags."},
         {"Who can make it?", "The crafter list shows recorded recipe knowledge. Click a crafter to prepare a whisper, which you send yourself. Hover for the source and observation date. Online status comes from the guild roster; Cached means current status is unavailable."},
@@ -554,12 +575,15 @@ function GC:BuildUI()
     window.cataloguePanel.title:SetJustifyH("CENTER")
     window.cataloguePanel.status = Label(window.cataloguePanel, "", 13, 70, -227, 712, C.muted)
     window.cataloguePanel.status:SetJustifyH("CENTER")
+    window.cataloguePanel.progress = Progress(window.cataloguePanel, 226, -280, 400, 6)
     Label(window.cataloguePanel, "Known recipes remain available in the Known tab.", 11, 235, -320, 420, C.muted)
     window.cataloguePanel:Hide()
+    window.missingStatus = SingleLine(Label(window, "", 11, 210, -634, 852, C.accent), 13)
+    window.missingProgress = Progress(window, 210, -630, 852, 2)
     window.status = SingleLine(Label(window, "", 10, 20, -648, 715, C.muted), 14)
     window.versionButton = CreateFrame("Button", nil, window)
     window.versionButton:SetSize(310, 22)
-    window.versionButton:SetPoint("BOTTOMRIGHT", -20, 17)
+    window.versionButton:SetPoint("BOTTOMRIGHT", -20, 14)
     window.versionButton.text = SingleLine(Label(window.versionButton, "", 10, 0, -4, 310, C.muted), 14)
     window.versionButton.text:SetJustifyH("RIGHT")
     window.versionButton:SetScript("OnClick", function() GC:ShowUpdateLink() end)
@@ -670,8 +694,9 @@ function GC:RefreshUI()
     w.automationStatus:SetText(self.db.autoLinks == true and "Automatic sharing / Automatic link opening" or "Automatic sharing / Manual link opening")
     local scope, query, onlineOnly, mineOnly = self.selectedProf, self.query, self.onlineOnly, self.mineOnly
     if self.showSummary then scope, query, onlineOnly, mineOnly = "all", "", false, false end
-    local professions, list, browseNotice, report = self:GetBrowseCatalogue(scope, query, onlineOnly, mineOnly, view)
-    local blocked = not normal and not self.recipeCatalogue and not report
+    local professions, list, browseNotice, report, pending = self:GetBrowseCatalogue(scope, query, onlineOnly, mineOnly, view)
+    local blocked = not normal and pending
+    w.catalogueBlocked, w.catalogueNotice = blocked, browseNotice
     w.catalogueSourceText = report and ("Shared by " .. report.author .. " / " .. date("%d %b %Y %H:%M", report.stamp) .. ". This is a snapshot of missing IDs, checked against your saved guild recipes. Install TMPZ-LootCodex by Thempz for a full local comparison and materials.") or "Local catalogue: TMPZ-LootCodex by Thempz. Guild missing lists are shared automatically with GuildCraft 0.8.0 or later."
     w.catalogueSource:SetText(report and ("Shared: " .. report.author .. " / " .. date("%d %b %H:%M", report.stamp)) or "TMPZ-LootCodex by Thempz")
     if normal then w.catalogueSource:Hide(); w.catalogueSourceHint:Hide() else w.catalogueSource:Show(); w.catalogueSourceHint:Show() end
@@ -681,9 +706,6 @@ function GC:RefreshUI()
     w.search:EnableMouse(not blocked)
     if blocked then
         w.search:ClearFocus(); w.recipeOptions:Hide()
-        local incoming = view == "missingGuild" and self.missingIncoming
-        w.cataloguePanel.title:SetText(incoming and "Receiving missing recipes" or (self.catalogueError and "Catalogue unavailable" or "Preparing recipes"))
-        w.cataloguePanel.status:SetText(incoming and ("Receiving a shared list from " .. incoming.sender .. "... " .. math.floor(self:Count(incoming.chunks) / incoming.parts * 100) .. "%") or self.catalogueError or self.catalogueStatus or "Loading recipe catalogue...")
         w.cataloguePanel:Show()
         self:RefreshRecipeHover(true); self:RefreshStatus()
         return
@@ -881,8 +903,57 @@ function GC:RefreshDetail(entry)
     d:SetHeight(math.max(525, crafterY + 46 + #entry.crafters * 47))
 end
 
+function GC:RefreshMissingStatus()
+    local w = self.window
+    if not w or not w.missingStatus then return end
+    if (self.recipeView or "known") == "known" then
+        w.missingStatus:Hide(); w.missingProgress:Hide(); return
+    end
+    local title, message, progress, busy
+    local receiving, parts = 0, 0
+    for _, transfer in pairs(self.incoming or {}) do receiving = receiving + transfer.count; parts = parts + transfer.parts end
+    if self.catalogueJob then
+        title, message, progress, busy = "Loading recipe catalogue", self.catalogueStatus, self.catalogueJob.progress, true
+    elseif self.sharedCatalogueJob then
+        title, message, progress, busy = "Preparing shared recipes", self.sharedCatalogueJob.status, self.sharedCatalogueJob.progress, true
+    elseif self.missingComparisonJob then
+        title, message, progress, busy = "Comparing saved recipes", self.missingComparisonJob.status, self.missingComparisonJob.progress, true
+    elseif self.missingIncoming then
+        local r = self.missingIncoming
+        progress, busy = self:Count(r.chunks) / r.parts, true
+        title, message = "Receiving missing recipes", "Receiving guild missing list from " .. r.sender .. "... " .. math.floor(progress * 100) .. "%"
+    elseif parts > 0 then
+        progress, busy = receiving / parts, true
+        title, message = "Syncing guild recipes", "Receiving guild recipes... " .. math.floor(progress * 100) .. "%"
+    elseif self.missingOutgoing then
+        local r = self.missingOutgoing
+        progress, busy = math.max(0, r.next - 1) / r.parts, true
+        title, message = "Sharing missing recipes", "Sharing the guild missing list... " .. math.floor(progress * 100) .. "%"
+    elseif self.transfers and #self.transfers > 0 then
+        title, message, busy = "Sharing guild recipes", "Sharing saved guild recipes in the background...", true
+    elseif self.missingRequested and GetTime() - self.missingRequested < 100 then
+        title, message, busy = "Waiting for guild data", "Waiting for a guild member to send the missing list...", true
+    end
+    if busy and (self.catalogueJob or self.missingComparisonJob or self.sharedCatalogueJob) and
+        (self.missingIncoming or parts > 0 or self.missingOutgoing or (self.transfers and #self.transfers > 0)) then
+        message = message .. " / Guild sync also active"
+    end
+    w.missingStatus:Show()
+    w.missingStatus:SetText(message or (w.catalogueBlocked and "Missing list unavailable - see the details above." or "Ready - saved comparison. New guild data updates this list automatically."))
+    w.missingStatus:SetTextColor(unpack(busy and C.accent or C.muted))
+    if busy then w.missingProgress:Show(); UpdateProgress(w.missingProgress, progress) else w.missingProgress:Hide() end
+    if w.catalogueBlocked then
+        w.cataloguePanel.title:SetText(title or "Missing list unavailable")
+        w.cataloguePanel.status:SetText(message or self.missingComparisonError or w.catalogueNotice or "Waiting for recipe data...")
+        if busy then
+            w.cataloguePanel.progress:Show(); UpdateProgress(w.cataloguePanel.progress, progress)
+        else w.cataloguePanel.progress:Hide() end
+    end
+end
+
 function GC:RefreshStatus()
     if not self.window then return end
+    self:RefreshMissingStatus()
     local received, total = 0, 0
     for _, transfer in pairs(self.incoming or {}) do received = received + transfer.count; total = total + transfer.parts end
     local pending, retry, nextRetry = self:CaptureQueueCounts()

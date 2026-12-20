@@ -34,9 +34,14 @@ function GC:RecipeCategory(entry)
 end
 
 function GC:RecipeDisplayList(list)
+    local mode, grouped = self.db.recipeSort or "skillDesc", self.db.groupRecipes ~= false
+    local parts = { self.selectedProf or "", mode, tostring(grouped) }
+    for key, collapsed in pairs(self.db.collapsedRecipes or {}) do if collapsed then parts[#parts + 1] = key end end
+    local signature = table.concat(parts, "\031")
+    local cached = list.displayCache
+    if cached and cached.signature == signature then return cached.rows end
     local sorted = {}
     for _, entry in ipairs(list) do sorted[#sorted + 1] = entry end
-    local mode, grouped = self.db.recipeSort or "skillDesc", self.db.groupRecipes ~= false
     table.sort(sorted, function(a, b)
         if grouped then
             if self.selectedProf == "all" and a.profKey ~= b.profKey then
@@ -61,7 +66,7 @@ function GC:RecipeDisplayList(list)
         end
         return a.key < b.key
     end)
-    if not grouped then return sorted end
+    if not grouped then list.displayCache = { signature = signature, rows = sorted }; return sorted end
     self.db.collapsedRecipes = self.db.collapsedRecipes or {}
     local rows, header = {}, nil
     for _, entry in ipairs(sorted) do
@@ -75,6 +80,7 @@ function GC:RecipeDisplayList(list)
         header.count = header.count + 1
         if not header.collapsed then rows[#rows + 1] = entry end
     end
+    list.displayCache = { signature = signature, rows = rows }
     return rows
 end
 

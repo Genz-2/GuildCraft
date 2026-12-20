@@ -1,4 +1,4 @@
-GuildCraft = { version = "0.9.0", prefix = "GuildCraft2", roster = {}, peers = {} }
+GuildCraft = { version = "0.9.1", prefix = "GuildCraft2", roster = {}, peers = {} }
 local GC = GuildCraft
 local UNKNOWN_ICON = "Interface\\Icons\\INV_Misc_QuestionMark"
 GC.unknownIcon = UNKNOWN_ICON
@@ -173,6 +173,13 @@ function GC:ProfessionOrder(key)
 end
 
 function GC:RecipeMatches(entry, query)
+    if not query or query == "" then return true end
+    if entry.searchText then
+        for word in query:lower():gmatch("%S+") do
+            if not entry.searchText:find(word, 1, true) then return false end
+        end
+        return true
+    end
     local parts = { entry.recipe.name or "", entry.recipe.category or "", entry.profName or "", entry.recipe.recipeItemName or "" }
     for _, crafter in ipairs(entry.crafters or {}) do parts[#parts + 1] = crafter.name end
     local haystack = table.concat(parts, " "):lower()
@@ -291,6 +298,9 @@ GC.events:SetScript("OnUpdate", function(_, elapsed)
     GC:ExportTick(now)
     GC:VersionTick(now)
     GC:CatalogueTick(now)
+    GC:SharedCatalogueTick()
+    GC:SharedNameTick(now)
+    GC:MissingComparisonTick()
     GC.uiElapsed = (GC.uiElapsed or 0) + elapsed
     if GC.uiElapsed >= 0.3 then
         GC.uiElapsed = 0

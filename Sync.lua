@@ -10,6 +10,8 @@ function GC:ResetSync()
     self.versionReplyAt = nil
     self.missingIncoming, self.missingOutgoing, self.missingRequested, self.missingSentAt = nil, nil, nil, nil
     self.sharedMissingCache, self.missingCheckAt = nil, nil
+    self.sharedCatalogueJob = nil
+    self.missingComparison, self.missingComparisonJob, self.missingComparisonError = nil, nil, nil
     self.missingReportDirty = true
 end
 

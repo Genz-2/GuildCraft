@@ -1,15 +1,13 @@
 GuildCraft is a guild profession directory for WoW 3.3.5 / Epoch Reborn.
 
-Download **GuildCraft-0.9.0.zip** and extract the **GuildCraft** folder into **Interface/AddOns**. Restart WoW for a first installation; use `/reload` for an update.
+Download **GuildCraft-0.9.1.zip** and extract the **GuildCraft** folder into **Interface/AddOns**. Restart WoW for a first installation; use `/reload` for an update.
 
-**Characters now has a clearer, sortable table** with columns for Character, Status, Professions, Version and Roster check. Click a heading to sort, then click again to reverse. Version sorting uses numeric version order. Sorting and the **Pins first** choice are saved across logins.
+**Missing is faster to reopen, search and scroll.** Completed comparisons and sorted results are reused until saved recipe knowledge or guild membership changes. First-time loading reads the needed LootCodex data without building its full item-search index. Recipe preparation and large comparisons run in small batches.
 
-**Scroll using the mouse wheel, scrollbar or arrow buttons.** The list reuses seven visible rows, even for large collections. A summary shows saved, online, inactive and hidden counts, and the footer shows your position and search results.
+**A yellow progress bar and clear status show what is happening:** loading the catalogue, comparing saved recipes, receiving guild data or sharing a list. A ready list remains usable during background sync. Progress updates no longer rebuild the whole list for every received chunk.
 
-All previous information remains available: character names, professions, membership state, pins, roster-check dates, addon versions, cached markers and version-report dates. Profession names wrap in the table; hover a row for full details. The tooltip updates when the character beneath the mouse changes after scrolling or sorting.
+Shared lists resolve names in batches and retry only names that are still unavailable. Guild changes cancel pending comparisons, and unfinished work cannot publish an empty missing list.
 
-Search, **Verify guild**, **Pin / Unpin**, confirmed **Hide locally** and **Restore** remain available. Sorting or scrolling cannot change the character targeted by an already-open hide confirmation. Hiding remains local and does not delete recipes.
-
-Saved recipes and missing lists still synchronize without automatic profession windows by default. Existing observations and preferences are retained; recipe synchronization remains compatible with older collectors, including **0.6.1** and **0.8.x**. Missing-list sharing requires **0.8.0+**.
+The sortable, scrollable **Characters** table remains available. Saved observations and preferences are retained. Automatic profession opening stays off by default, and recipe and missing-list synchronization remains compatible with **0.9.0** and earlier supported versions. Missing-list sharing requires **0.8.0+**. Local catalogue comparisons use **TMPZ-LootCodex by Thempz** and its Data addon.
 
 [Guide](https://github.com/Genz-2/GuildCraft#readme) | [Report a problem](https://github.com/Genz-2/GuildCraft/issues)

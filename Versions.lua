@@ -1,6 +1,6 @@
 local GC = GuildCraft
 GC.updateURL = "https://github.com/Genz-2/GuildCraft/releases/latest"
-GC.releaseNotes = "Clearer Characters table with sortable columns, mouse-wheel scrolling, a scrollbar, saved sorting and pin grouping, and full character details on hover."
+GC.releaseNotes = "Faster Missing browsing with cached comparisons, small loading batches, and clear loading, comparison and guild-sync progress."
 
 local function Stable(value)
     if type(value) ~= "string" or #value > 24 then return end

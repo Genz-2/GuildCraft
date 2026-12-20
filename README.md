@@ -42,7 +42,7 @@ Then use `/reload` in game. The public HTTPS clone does not require a GitHub acc
 
 ## Compatibility
 
-For **WoW 3.3.5 / Epoch Reborn**, Interface **30300**. Version **0.9.0** keeps the existing recipe protocol and exchanges recipes with older collectors, including **0.5.3, 0.6.0, 0.6.1, 0.7.0 and 0.8.x**. Shared missing lists require **0.8.0 or later** at both ends. The 0.3.x/0.4.x observation format is retained. Your character can receive shared recipes and read guild members' profession links without having any professions of its own.
+For **WoW 3.3.5 / Epoch Reborn**, Interface **30300**. Version **0.9.1** keeps the existing recipe protocol and exchanges recipes with older collectors, including **0.5.3, 0.6.0, 0.6.1, 0.7.0, 0.8.x and 0.9.0**. Shared missing lists require **0.8.0 or later** at both ends. The 0.3.x/0.4.x observation format is retained. Your character can receive shared recipes and read guild members' profession links without having any professions of its own.
 
 A character in a different guild starts with that guild's own collection. Data is collected from visible professions, guild-chat links and other online collectors; it is not copied from another guild.
 
@@ -105,18 +105,20 @@ Knowing a recipe does not guarantee materials, an available cooldown or a crafte
 Use the **Known / Missing** tabs above Summary. Install and enable **TMPZ-LootCodex by Thempz** and **TMPZ-LootCodex_Data** for local catalogue comparisons. In Missing, choose **Guild** or **Me** above the content:
 
 - **Known**: the usual recipes recorded by GuildCraft. This tab and global search work without LootCodex.
-- **Missing → Me**: catalogue entries absent from your current character's saved profession scans. Open your own profession window first; professions you have not scanned are not treated as missing everything.
-- **Missing → Guild**: catalogue entries absent from the saved recipes of verified guild members. Offline members' recorded knowledge counts. Hiding a member locally does not make their known recipes missing.
+- **Missing â†’ Me**: catalogue entries absent from your current character's saved profession scans. Open your own profession window first; professions you have not scanned are not treated as missing everything.
+- **Missing â†’ Guild**: catalogue entries absent from the saved recipes of verified guild members. Offline members' recorded knowledge counts. Hiding a member locally does not make their known recipes missing.
 
 These lists mean **not recorded**, rather than proof that nobody knows a recipe. Partial or old scans and incomplete guild collections affect the result. LootCodex's catalogue also determines coverage. Ordinary crafts are compared by profession and created item; alternative recipes for the same item are grouped. Enchants are compared by spell ID. [Integration details](docs/LOOTCODEX.md).
 
 Search and sorting work in all views. The online and own-recipe filters are disabled in Missing so they cannot make known recipes appear missing. Return to Known to use those filters again. The sliders icon contains only categories and sorting; your saved choices are retained.
 
-The first local comparison displays **Loading** and then **Preparing recipe catalogue… %**. Preparation happens in small batches. Loading waits for combat to end, and Known remains available while it runs. GuildCraft loads this optional catalogue only when Missing is selected; relaying a cached missing report at login does not load it. A failed load shows an explanation; click Missing to retry after fixing the addon dependency.
+The first local comparison displays **Loading** and then **Preparing recipe catalogueâ€¦ %**. Preparation happens in small batches. Loading waits for combat to end, and Known remains available while it runs. GuildCraft loads this optional catalogue only when Missing is selected; relaying a cached missing report at login does not load it. A failed load shows an explanation; click Missing to retry after fixing the addon dependency.
+
+Completed comparisons, searches and sorting are cached for responsive reopening and scrolling. Changes to saved recipes or guild membership refresh the comparison. The line below the content distinguishes loading, comparing, receiving, sharing and **Ready**; sync progress updates without rebuilding the list. An already prepared list stays usable during background sync.
 
 ### Sharing the guild missing list
 
-Open Missing on a character with LootCodex installed to prepare the catalogue. GuildCraft then automatically shares a separate guild missing-list snapshot with **0.8.0+** users. Recipients do **not** need LootCodex to view **Missing → Guild**. A progress indicator appears while a list is received. The source label shows the original collector and date; hover for details. Reports are saved per realm/guild and can be relayed later while the original collector is offline.
+Open Missing on a character with LootCodex installed to prepare the catalogue. GuildCraft then automatically shares a separate guild missing-list snapshot with **0.8.0+** users. Recipients do **not** need LootCodex to view **Missing â†’ Guild**. A progress indicator appears while a list is received. The source label shows the original collector and date; hover for details. Reports are saved per realm/guild and can be relayed later while the original collector is offline.
 
 Each recipient removes entries already known in their own verified guild collection. A shared report is a dated snapshot, not a complete catalogue: it cannot discover additional missing recipes by itself. A collector with LootCodex refreshes it as saved guild knowledge changes. Shared entries carry only profession and item/spell IDs, so names and icons come from the game cache; uncached items temporarily show their ID. Materials, catalogue skill requirements and a full personal comparison require LootCodex on that client. Missing reports never become learned recipes or appear in learned-profession exports.
 
