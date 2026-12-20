@@ -139,7 +139,7 @@ local HELP_PAGES = {
     { title = "Commands & export", sections = {
         {"Window and guide", "/gc or /guildcraft - open or close the directory.\n/gc help or /gc ? - open this guide.\nYou can also use the minimap book and ? button. Drag either window to move it; Escape closes it."},
         {"Scanning and sharing", "/gc scan - record visible recipes in the open profession.\n/gc sync - exchange saved observations without opening windows.\n/gc import - explicitly open and read unread saved links once.\n/gc status - show sharing and unread-link status.\n/gc autolinks on - opt into automatic profession windows.\n/gc autolinks off - disable automatic opening (default); keep syncing."},
-        {"Characters and verification", "/gc characters - open the saved character list.\n/gc verify - check the full guild roster, including offline members.\nCharacters offers Pin, Hide locally (with confirmation) and Restore. Pins are bookmarks, not exceptions to guild membership. Missing characters require two complete checks before becoming inactive. Their recipes remain saved. A returning member is shown again unless you hid them manually. Hiding and pins apply only to your installation."},
+        {"Characters and verification", "/gc characters - open the saved character table. Click Character, Status, Professions, Version or Roster check to sort; click again to reverse. Scroll with the mouse wheel, scrollbar or arrow buttons. Pins first groups bookmarks at the top; sorting and this choice are saved. Hover any row for full professions, verification and version-report dates. Pin, confirmed Hide locally, Restore and Verify guild remain available. Missing characters require two full checks before becoming inactive; recipes remain saved."},
         {"Local export for a future bridge", "/gc export - enable/update the local JSON export.\n/gc exportoff - disable it.\nAfter enabling, /reload or normal logout writes GuildCraftExportJSON into your account's SavedVariables/GuildCraft.lua file. A separate local bridge can read it. GuildCraft does not send anything to Discord; WoW addons cannot make arbitrary HTTP requests."},
         {"Clear your own recorded recipes", "/gc resetmine - clear this character's saved recipes and share removal records with other collectors. Reopen each current profession afterwards to record it again. Use this deliberately; it changes the shared directory."},
     }},
@@ -993,40 +993,104 @@ function GC:ConfirmHideCharacter()
     self:SetMemberHidden(pending.name, true)
 end
 
+local CHARACTER_ROWS, CHARACTER_ROW_STEP = 7, 64
+local characterStatusColors = { {0.5, 0.85, 0.55}, C.muted, {0.95, 0.78, 0.4}, {0.85, 0.5, 0.4}, {0.55, 0.55, 0.55} }
+
+function GC:ScrollCharacters(delta)
+    local w = self.charactersWindow
+    if not w then return end
+    w.offset = math.max(0, math.min(w.maxOffset or 0, (w.offset or 0) + delta))
+    self:RefreshCharacters()
+end
+
+function GC:ShowCharacterTooltip(row)
+    local entry = row and row.entry
+    if not entry then return end
+    GameTooltip:SetOwner(row, "ANCHOR_RIGHT"); GameTooltip:ClearLines()
+    GameTooltip:AddLine(entry.name .. (entry.state.pinned and " [Pinned]" or ""), 1, 0.82, 0)
+    GameTooltip:AddLine(entry.professions, 0.9, 0.9, 0.9, true)
+    GameTooltip:AddLine(entry.status, 0.8, 0.8, 0.8)
+    GameTooltip:AddLine(entry.state.checkedAt and ("Roster check: " .. date("%d %b %Y %H:%M", entry.state.checkedAt)) or "No verified roster evidence yet", 0.7, 0.7, 0.7, true)
+    GameTooltip:AddLine(entry.version and ("GuildCraft " .. entry.version .. (entry.versionCached and " (last known)" or "")) or "GuildCraft version unknown", 0.6, 0.6, 0.6)
+    if entry.version and entry.versionSeenAt then GameTooltip:AddLine("Reported: " .. date("%d %b %Y %H:%M", entry.versionSeenAt), 0.6, 0.6, 0.6)
+    elseif not entry.version then GameTooltip:AddLine("Requires a report from GuildCraft 0.6.1 or later. Unknown does not mean the addon is missing.", 0.6, 0.6, 0.6, true) end
+    GameTooltip:Show()
+    self.hoverCharacterRow, self.hoverCharacterKey = row, row.tooltipKey
+end
+
+function GC:RefreshCharacterHover()
+    local previous, row = self.hoverCharacterRow, self.hoverCharacterRow
+    if GetMouseFocus then
+        local focus = GetMouseFocus()
+        row = focus and focus.guildCraftCharacterRow and focus or nil
+    end
+    local w = self.charactersWindow
+    if not w or not w:IsShown() or not row or not row:IsShown() or not row.entry then
+        if previous and GameTooltip:IsOwned(previous) then GameTooltip:Hide() end
+        self.hoverCharacterRow, self.hoverCharacterKey = nil, nil
+    elseif row ~= previous or row.tooltipKey ~= self.hoverCharacterKey then self:ShowCharacterTooltip(row) end
+end
+
 function GC:RefreshCharacters()
     local w = self.charactersWindow
     if not w or not self.store then return end
     if w.pendingHide and w.pendingHide.context ~= self.contextKey then w.pendingHide = nil end
-    local list = self:GetCharacterList(w.search:GetText())
-    w.offset = math.max(0, math.min(w.offset or 0, math.max(0, #list - 7)))
+    local list, counts = self:GetCharacterList(w.search:GetText())
+    local field, descending, pinsFirst = self:CharacterSortSettings()
+    w.maxOffset = math.max(0, #list - CHARACTER_ROWS)
+    w.offset = math.max(0, math.min(w.offset or 0, w.maxOffset))
+    w.refreshing = true
+    w.scrollbar:SetMinMaxValues(0, math.max(1, w.maxOffset)); w.scrollbar:SetValue(w.offset)
+    if w.maxOffset > 0 then w.scrollbar:Show() else w.scrollbar:Hide() end
+    if w.offset > 0 then w.scrollUp:Enable() else w.scrollUp:Disable() end
+    if w.offset < w.maxOffset then w.scrollDown:Enable() else w.scrollDown:Disable() end
+    w.scrollUp.text:SetTextColor(unpack(w.offset > 0 and C.accent or C.muted))
+    w.scrollDown.text:SetTextColor(unpack(w.offset < w.maxOffset and C.accent or C.muted))
+    w.pinsFirst.check:SetChecked(pinsFirst)
+    for key, header in pairs(w.headers) do
+        local selected = key == field
+        header:SetBackdropBorderColor(unpack(selected and C.accent or C.edge))
+        header.text:SetTextColor(unpack(selected and C.accent or C.muted))
+        header.arrow:SetText(selected and (descending and "v" or "^") or "")
+    end
+    w.subtitle:SetText((self.guildName or "Personal collection") .. " / Saved characters, including inactive and hidden records")
+    w.summary:SetText(counts.total .. " saved / " .. counts.online .. " online / " .. counts.inactive .. " inactive / " .. counts.hidden .. " hidden")
+    if w.search:GetText() == "" then w.searchHint:Show() else w.searchHint:Hide() end
     for i, row in ipairs(w.rows) do
         local entry = list[i + w.offset]
         row.entry = entry
         if entry then
-            row.name:SetText(entry.name .. (entry.state.pinned and " [Pinned]" or ""))
+            row.name:SetText(entry.name)
+            row.pinMarker:SetText(entry.state.pinned and "Pinned" or "")
             row.professions:SetText(entry.professions)
             row.state:SetText(entry.status)
-            row.checked:SetText(entry.state.checkedAt and ("Roster check: " .. date("%d %b %Y %H:%M", entry.state.checkedAt)) or "No verified roster evidence yet")
-            local version, cached = self:ClientVersionInfo(entry.name)
-            row.version:SetText(version and ("v" .. version .. (cached and " (cached)" or "")) or "Version unknown")
+            row.state:SetTextColor(unpack(characterStatusColors[entry.statusOrder] or C.muted))
+            row.checked:SetText(entry.state.checkedAt and date("%d %b %Y\n%H:%M", entry.state.checkedAt) or "No roster check")
+            row.version:SetText(entry.version and ("v" .. entry.version .. (entry.versionCached and " (cached)" or "")) or "Version unknown")
             row.pin.text:SetText(entry.state.pinned and "Unpin" or "Pin")
             row.hide.text:SetText(entry.state.hidden and "Restore" or "Hide locally")
+            row.tooltipKey = self:Fields(entry.name, entry.professions, entry.status, entry.state.pinned, entry.state.checkedAt,
+                entry.version, entry.versionCached, entry.versionSeenAt)
+            row:SetBackdropBorderColor(unpack(entry.state.pinned and C.accent or C.edge))
             row:Show()
         else row:Hide() end
     end
-    w.page:SetText(#list > 0 and string.format("%d - %d of %d characters", w.offset + 1, math.min(#list, w.offset + 7), #list) or "No saved characters match this search")
+    w.page:SetText(#list > 0 and string.format("%d - %d of %d characters%s", w.offset + 1, math.min(#list, w.offset + CHARACTER_ROWS), #list,
+        #list ~= counts.total and (" / " .. counts.total .. " saved") or "") or "No saved characters match this search")
     if w.pendingHide then
         w.confirmText:SetText("Hide " .. w.pendingHide.name .. " from your directory? Recipes remain saved.")
         w.confirmText:Show(); w.confirm:Show(); w.cancel:Show()
     else w.confirmText:Hide(); w.confirm:Hide(); w.cancel:Hide() end
-    w.note:SetText(self.rosterVerification and "Verifying the full guild roster... Missing names require two complete checks." or "Pins stay in this saved list. Only verified guild members appear in recipes. Hiding is local.")
+    w.note:SetText(self.rosterVerification and "Verifying the full guild roster... Missing names require two complete checks." or "Click a heading to sort. Scroll with the mouse wheel or scrollbar. Hover a row for full details. Hiding is local.")
+    w.refreshing = nil
+    self:RefreshCharacterHover()
 end
 
 function GC:BuildCharacters()
     local w = CreateFrame("Frame", "GuildCraftCharactersWindow", UIParent)
     self.charactersWindow = w
-    w:SetSize(900, 590)
-    w:SetScale(math.min(1, (UIParent:GetWidth() - 30) / 900, (UIParent:GetHeight() - 30) / 590))
+    w:SetSize(1080, 708)
+    w:SetScale(math.min(1, (UIParent:GetWidth() - 30) / 1080, (UIParent:GetHeight() - 30) / 708))
     w:SetPoint("CENTER")
     w:SetFrameStrata("DIALOG")
     w:SetFrameLevel(20)
@@ -1034,69 +1098,100 @@ function GC:BuildCharacters()
     w:EnableMouse(true); w:SetMovable(true); w:RegisterForDrag("LeftButton")
     w:SetScript("OnDragStart", function(self) self:StartMoving() end)
     w:SetScript("OnDragStop", function(self) self:StopMovingOrSizing() end)
-    w:SetScript("OnHide", function() w.pendingHide = nil; GameTooltip:Hide() end)
+    w:SetScript("OnHide", function() w.pendingHide = nil; GC.hoverCharacterRow, GC.hoverCharacterKey = nil, nil; GameTooltip:Hide() end)
+    local function Wheel(_, delta) GC:ScrollCharacters(-delta * 3) end
+    w:EnableMouseWheel(true); w:SetScript("OnMouseWheel", Wheel)
     w:SetBackdrop({ bgFile = "Interface\\DialogFrame\\UI-DialogBox-Background",
         edgeFile = "Interface\\DialogFrame\\UI-DialogBox-Border", tile = true, tileSize = 32, edgeSize = 32,
         insets = { left = 11, right = 12, top = 12, bottom = 11 } })
     UISpecialFrames[#UISpecialFrames + 1] = "GuildCraftCharactersWindow"
     Label(w, "Saved Characters", 20, 25, -25, 550, C.accent)
-    Label(w, "Search by character or profession. Inactive and hidden records are kept here.", 11, 25, -57, 830, C.muted)
+    w.subtitle = SingleLine(Label(w, "", 11, 25, -57, 1000, C.muted), 15)
     local close = CreateFrame("Button", nil, w, "UIPanelCloseButton")
     close:SetPoint("TOPRIGHT", -7, -7); close:SetScript("OnClick", function() w:Hide() end)
     w.verify = Button(w, "Verify guild", 140, 27, function() GC:VerifyGuildMembers(); GC:RefreshCharacters() end)
     w.verify:SetPoint("TOPRIGHT", -50, -27)
     Hint(w.verify, "Verify membership", "Request the full guild roster, temporarily including offline members. Two complete checks at least five seconds apart are required before marking an absent character inactive. The previous offline filter is restored after the check.")
     w.search = CreateFrame("EditBox", nil, w)
-    w.search:SetSize(500, 26); w.search:SetPoint("TOPLEFT", 25, -85)
+    w.search:SetSize(430, 26); w.search:SetPoint("TOPLEFT", 25, -85)
     Box(w.search); w.search:SetFontObject(GameFontHighlightSmall)
     w.search:SetAutoFocus(false); w.search:SetMaxLetters(100); w.search:SetTextInsets(9, 9, 2, 2)
     w.search:SetScript("OnTextChanged", function() w.offset = 0; GC:RefreshCharacters() end)
     w.search:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
-    Label(w, "Character / profession search", 10, 540, -92, 320, C.muted)
+    w.search:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+    w.searchHint = SingleLine(Label(w.search, "Search character or profession...", 10, 9, -8, 408, C.muted), 13)
+    w.summary = SingleLine(Label(w, "", 10, 475, -93, 440, C.muted), 14)
+    w.pinsFirst = CreateFrame("Button", nil, w)
+    w.pinsFirst:SetSize(118, 24); w.pinsFirst:SetPoint("TOPLEFT", 937, -86)
+    w.pinsFirst.check = CreateFrame("CheckButton", nil, w.pinsFirst, "UICheckButtonTemplate")
+    w.pinsFirst.check:SetSize(22, 22); w.pinsFirst.check:SetPoint("LEFT", 0, 0); w.pinsFirst.check:EnableMouse(false)
+    SingleLine(Label(w.pinsFirst, "Pins first", 11, 27, -6, 90, C.accent), 14)
+    w.pinsFirst:SetScript("OnClick", function() GC.db.characterPinsFirst = GC.db.characterPinsFirst == false; w.offset = 0; GC:RefreshCharacters() end)
+    Hint(w.pinsFirst, "Pinned characters", "Keep pinned characters first, then apply the selected sort within each group. Turn this off to sort everyone together. Your choice is saved.")
+    w.headers = {}
+    for _, column in ipairs({ {"name", "Character", 10, 136}, {"status", "Status", 156, 155},
+        {"professions", "Professions", 321, 266}, {"version", "Version", 597, 116}, {"checked", "Roster check", 723, 140} }) do
+        local field, title = column[1], column[2]
+        local header = Button(w, "", column[4], 26, function() GC:SetCharacterSort(field) end)
+        header:SetPoint("TOPLEFT", 25 + column[3], -120)
+        header.text:SetText(title); header.text:SetWidth(column[4] - 25)
+        header.text:ClearAllPoints(); header.text:SetPoint("LEFT", 6, 0); header.text:SetJustifyH("LEFT")
+        header.arrow = SingleLine(Label(header, "", 11, column[4] - 16, -7, 12, C.accent), 14)
+        Hint(header, "Sort by " .. title:lower(), "Click to sort; click again to reverse. Unknown versions and missing roster dates stay last within each pin group. Sorting is saved.")
+        w.headers[field] = header
+    end
+    SingleLine(Label(w, "Actions", 11, 900, -127, 124, C.muted), 15)
+    w.scrollbar = CreateFrame("Slider", "GuildCraftCharacterScrollBar", w)
+    w.scrollbar:SetSize(16, 402); w.scrollbar:SetPoint("TOPLEFT", 1043, -174)
+    w.scrollbar:SetOrientation("VERTICAL"); w.scrollbar:SetValueStep(1); Box(w.scrollbar)
+    w.scrollbar:SetThumbTexture("Interface\\Buttons\\UI-ScrollBar-Knob")
+    w.scrollbar:GetThumbTexture():SetSize(20, 28)
+    w.scrollbar:SetScript("OnValueChanged", function(_, value)
+        if w.refreshing then return end
+        local offset = math.max(0, math.min(w.maxOffset or 0, math.floor(value + 0.5)))
+        if offset ~= w.offset then w.offset = offset; GC:RefreshCharacters() end
+    end)
+    w.scrollbar:EnableMouseWheel(true); w.scrollbar:SetScript("OnMouseWheel", Wheel)
+    w.scrollUp = Button(w, "^", 24, 20, function() GC:ScrollCharacters(-1) end)
+    w.scrollUp:SetPoint("TOPLEFT", 1039, -151)
+    w.scrollDown = Button(w, "v", 24, 20, function() GC:ScrollCharacters(1) end)
+    w.scrollDown:SetPoint("TOPLEFT", 1039, -579)
     w.rows = {}
-    for i = 1, 7 do
-        local row = Panel(w, 25, -125 - (i - 1) * 50, 850, 46)
-        row.name = SingleLine(Label(row, "", 12, 10, -6, 185, C.accent), 15)
-        row.state = SingleLine(Label(row, "", 10, 10, -27, 185, C.muted), 13)
-        row.professions = SingleLine(Label(row, "", 11, 205, -6, 418), 15)
-        row.checked = SingleLine(Label(row, "", 10, 205, -27, 267, C.muted), 13)
-        row.version = SingleLine(Label(row, "", 9, 480, -27, 143, {0.6, 0.6, 0.6}), 13)
-        row.pin = Button(row, "Pin", 80, 26, function() if row.entry then GC:ToggleMemberPin(row.entry.name) end end)
-        row.pin:SetPoint("TOPLEFT", 632, -10)
-        Hint(row.pin, "Keep a bookmark", "Pin this character at the top of the saved list. A pin does not bypass guild verification or show a non-member in recipe results.")
-        row.hide = Button(row, "Hide locally", 120, 26, function()
+    for i = 1, CHARACTER_ROWS do
+        local row = Panel(w, 25, -151 - (i - 1) * CHARACTER_ROW_STEP, 1010, 60)
+        Box(row, i % 2 == 0 and {0.10, 0.09, 0.075, 1} or {0.065, 0.06, 0.05, 1})
+        row.guildCraftCharacterRow = true
+        row.name = SingleLine(Label(row, "", 12, 10, -8, 136, C.accent), 17)
+        row.pinMarker = SingleLine(Label(row, "", 9, 10, -29, 136, C.muted), 12)
+        row.state = Label(row, "", 10, 156, -9, 155, C.muted); row.state:SetHeight(42)
+        row.professions = Label(row, "", 11, 321, -8, 266); row.professions:SetHeight(46)
+        row.checked = Label(row, "", 10, 723, -9, 140, C.muted); row.checked:SetHeight(42)
+        row.version = Label(row, "", 9, 597, -9, 116, {0.6, 0.6, 0.6}); row.version:SetHeight(42)
+        for _, label in ipairs({row.state, row.professions, row.checked, row.version}) do
+            label:SetWordWrap(true); label:SetNonSpaceWrap(true); label:SetJustifyV("TOP")
+        end
+        row.pin = Button(row, "Pin", 124, 22, function() if row.entry then GC:ToggleMemberPin(row.entry.name) end end)
+        row.pin:SetPoint("TOPLEFT", 875, -6)
+        Hint(row.pin, "Keep a bookmark", "Pin this character. Pins appear first when Pins first is checked. A pin does not bypass guild verification or show a non-member in recipe results.")
+        row.hide = Button(row, "Hide locally", 124, 22, function()
             if not row.entry then return end
             if row.entry.state.hidden then GC:SetMemberHidden(row.entry.name, false)
             else w.pendingHide = { name = row.entry.name, context = GC.contextKey }; GC:RefreshCharacters() end
         end)
-        row.hide:SetPoint("TOPLEFT", 720, -10)
+        row.hide:SetPoint("TOPLEFT", 875, -32)
         row:EnableMouse(true)
-        row:SetScript("OnEnter", function()
-            if not row.entry then return end
-            GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
-            GameTooltip:AddLine(row.entry.name, 1, 0.82, 0)
-            GameTooltip:AddLine(row.entry.professions, 0.9, 0.9, 0.9, true)
-            GameTooltip:AddLine(row.entry.status, 0.8, 0.8, 0.8)
-            local version, cached, seenAt = GC:ClientVersionInfo(row.entry.name)
-            GameTooltip:AddLine(version and ("GuildCraft " .. version .. (cached and " (last known)" or "")) or "GuildCraft version unknown", 0.6, 0.6, 0.6)
-            if version and seenAt then GameTooltip:AddLine("Reported: " .. date("%d %b %Y %H:%M", seenAt), 0.6, 0.6, 0.6)
-            elseif not version then GameTooltip:AddLine("Requires a report from GuildCraft 0.6.1 or later. Unknown does not mean the addon is missing.", 0.6, 0.6, 0.6, true) end
-            GameTooltip:Show()
-        end)
-        row:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        row:SetScript("OnEnter", function() GC:ShowCharacterTooltip(row) end)
+        row:SetScript("OnLeave", function() if GC.hoverCharacterRow == row then GC.hoverCharacterRow, GC.hoverCharacterKey = nil, nil end; GameTooltip:Hide() end)
+        for _, target in ipairs({row, row.pin, row.hide}) do target:EnableMouseWheel(true); target:SetScript("OnMouseWheel", Wheel) end
         w.rows[i] = row
     end
-    w.confirmText = SingleLine(Label(w, "", 11, 25, -490, 565), 16)
-    w.confirm = Button(w, "Hide character", 135, 26, function() GC:ConfirmHideCharacter() end)
-    w.confirm:SetPoint("TOPLEFT", 600, -483)
-    w.cancel = Button(w, "Cancel", 130, 26, function() w.pendingHide = nil; GC:RefreshCharacters() end)
-    w.cancel:SetPoint("TOPLEFT", 745, -483)
-    local previous = Button(w, "<", 32, 25, function() w.offset = math.max(0, (w.offset or 0) - 7); GC:RefreshCharacters() end)
-    previous:SetPoint("TOPLEFT", 25, -519)
-    local following = Button(w, ">", 32, 25, function() w.offset = (w.offset or 0) + 7; GC:RefreshCharacters() end)
-    following:SetPoint("TOPRIGHT", -25, -519)
-    w.page = Label(w, "", 11, 70, -526, 760, C.muted); w.page:SetJustifyH("CENTER")
-    w.note = SingleLine(Label(w, "", 10, 25, -557, 850, C.muted), 15)
+    w.confirmText = SingleLine(Label(w, "", 11, 25, -620, 690), 16)
+    w.confirm = Button(w, "Hide character", 160, 26, function() GC:ConfirmHideCharacter() end)
+    w.confirm:SetPoint("TOPLEFT", 735, -613)
+    w.cancel = Button(w, "Cancel", 150, 26, function() w.pendingHide = nil; GC:RefreshCharacters() end)
+    w.cancel:SetPoint("TOPLEFT", 905, -613)
+    w.page = Label(w, "", 11, 25, -653, 1030, C.muted); w.page:SetJustifyH("CENTER")
+    w.note = SingleLine(Label(w, "", 10, 25, -680, 1030, C.muted), 15)
 end
 
 function GC:ToggleCharacters()

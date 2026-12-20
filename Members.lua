@@ -109,8 +109,32 @@ function GC:MembershipTick(now)
     end
 end
 
+local characterSortFields = { name = true, status = true, professions = true, version = true, checked = true }
+
+function GC:CharacterSortSettings()
+    local field = characterSortFields[self.db.characterSort] and self.db.characterSort or "name"
+    return field, self.db.characterSortDescending == true, self.db.characterPinsFirst ~= false
+end
+
+function GC:SetCharacterSort(field)
+    if not characterSortFields[field] then return end
+    local current, descending = self:CharacterSortSettings()
+    self.db.characterSort, self.db.characterSortDescending = field, current == field and not descending or false
+    if self.charactersWindow then self.charactersWindow.offset = 0 end
+    self:RefreshCharacters()
+end
+
+local function VersionParts(version)
+    if not version then return end
+    local major, minor, patch = version:match("^(%d+)%.(%d+)%.(%d+)")
+    if not major then return end
+    local build = version:match("%-test%.(%d+)$")
+    return { tonumber(major), tonumber(minor), tonumber(patch), build and 0 or 1, tonumber(build) or 0 }
+end
+
 function GC:GetCharacterList(query)
-    local list = {}
+    local list, counts = {}, { total = 0, online = 0, hidden = 0, inactive = 0 }
+    local field, descending, pinsFirst = self:CharacterSortSettings()
     query = (query or ""):lower()
     for name, member in pairs(self.members) do
         local professions = {}
@@ -121,13 +145,43 @@ function GC:GetCharacterList(query)
         local names = {}
         for _, prof in ipairs(professions) do names[#names + 1] = prof.name end
         local text = table.concat(names, ", ")
-        if #professions > 0 and (name .. " " .. text):lower():find(query, 1, true) then
-            list[#list + 1] = { name = name, professions = text, status = self:MemberStatus(name), state = self:MemberState(name) }
+        if #professions > 0 then
+            local state, status = self:MemberState(name), self:MemberStatus(name)
+            counts.total = counts.total + 1
+            if self:IsOnline(name) and self:IsMemberVisible(name) then counts.online = counts.online + 1 end
+            if state.hidden then counts.hidden = counts.hidden + 1 end
+            if state.inactive then counts.inactive = counts.inactive + 1 end
+            if (name .. " " .. text):lower():find(query, 1, true) then
+                local version, cached, seenAt = self:ClientVersionInfo(name)
+                local statusOrder = state.hidden and 5 or (state.inactive and 4 or (not self:IsMemberVisible(name) and 3 or (self:IsOnline(name) and 1 or 2)))
+                list[#list + 1] = { name = name, professions = text, status = status, state = state, statusOrder = statusOrder,
+                    version = version, versionCached = cached, versionSeenAt = seenAt, versionParts = VersionParts(version) }
+            end
         end
     end
     table.sort(list, function(a, b)
-        if not not a.state.pinned ~= not not b.state.pinned then return a.state.pinned and true or false end
+        if pinsFirst and not not a.state.pinned ~= not not b.state.pinned then return a.state.pinned and true or false end
+        local left, right, order
+        if field == "version" then
+            if not a.versionParts ~= not b.versionParts then return a.versionParts and true or false end
+            if a.versionParts then
+                for i = 1, #a.versionParts do
+                    if a.versionParts[i] ~= b.versionParts[i] then order = a.versionParts[i] < b.versionParts[i] and -1 or 1; break end
+                end
+            end
+        else
+            if field == "checked" then
+                left, right = a.state.checkedAt, b.state.checkedAt
+                if not left ~= not right then return left and true or false end
+            elseif field == "status" then left, right = a.statusOrder, b.statusOrder
+            else left, right = a[field]:lower(), b[field]:lower() end
+            if left and left ~= right then order = left < right and -1 or 1 end
+        end
+        if order then
+            if descending then return order > 0 else return order < 0 end
+        end
+        if a.name:lower() ~= b.name:lower() then return a.name:lower() < b.name:lower() end
         return a.name < b.name
     end)
-    return list
+    return list, counts
 end

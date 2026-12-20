@@ -1,6 +1,6 @@
 local GC = GuildCraft
 GC.updateURL = "https://github.com/Genz-2/GuildCraft/releases/latest"
-GC.releaseNotes = "Saved recipes and missing lists sync without automatic profession windows. Open professions or click guild links yourself; automatic opening is opt-in."
+GC.releaseNotes = "Clearer Characters table with sortable columns, mouse-wheel scrolling, a scrollbar, saved sorting and pin grouping, and full character details on hover."
 
 local function Stable(value)
     if type(value) ~= "string" or #value > 24 then return end

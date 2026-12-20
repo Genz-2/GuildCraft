@@ -42,7 +42,7 @@ Then use `/reload` in game. The public HTTPS clone does not require a GitHub acc
 
 ## Compatibility
 
-For **WoW 3.3.5 / Epoch Reborn**, Interface **30300**. Version **0.8.3** keeps the existing recipe protocol and exchanges recipes with older collectors, including **0.5.3, 0.6.0, 0.6.1, 0.7.0 and 0.8.x**. Shared missing lists require **0.8.0 or later** at both ends. The 0.3.x/0.4.x observation format is retained. Your character can receive shared recipes and read guild members' profession links without having any professions of its own.
+For **WoW 3.3.5 / Epoch Reborn**, Interface **30300**. Version **0.9.0** keeps the existing recipe protocol and exchanges recipes with older collectors, including **0.5.3, 0.6.0, 0.6.1, 0.7.0 and 0.8.x**. Shared missing lists require **0.8.0 or later** at both ends. The 0.3.x/0.4.x observation format is retained. Your character can receive shared recipes and read guild members' profession links without having any professions of its own.
 
 A character in a different guild starts with that guild's own collection. Data is collected from visible professions, guild-chat links and other online collectors; it is not copied from another guild.
 
@@ -68,13 +68,17 @@ When enabled, opening waits during combat, casting, crafting, movement, typing, 
 
 Open **Characters** at the bottom of the left menu, or use `/gc characters`. Search saved crafters by name or profession, including inactive and hidden records.
 
+The table separates **Character**, **Status**, **Professions**, **Version**, **Roster check** and actions. Click any of the five data headings to sort; click again to reverse. Version sorting compares version numbers numerically. Unknown versions and missing dates stay last within each pin group. **Pins first** is enabled by default and can be turned off to sort everyone together. Sorting and this choice are remembered across logins.
+
+Use the **mouse wheel**, drag the **scrollbar**, or use its **arrow buttons** to browse the list. Only seven rows are created and reused as you scroll. The summary shows saved, online, inactive and hidden counts; the footer shows the current range and search results. Profession names wrap within their column. Hover a row for the full profession list, status, roster-check date, addon version and report date. The tooltip follows the character under the mouse when scrolling or sorting. **Pin / Unpin**, confirmed **Hide locally**, **Restore** and **Verify guild** remain available.
+
 Small grey text shows each character's reported GuildCraft version. **(cached)** marks a last-known version from an offline character or an earlier session. Hover the row for the report date. **Version unknown** means no direct version report has been received; it does not mean the addon is missing. This reporting requires **0.6.1 or later** on the reporting character. Versions are remembered separately for each realm and guild. Update announcements are never treated as proof of the sender's installed version.
 
 - Recipe results, Summary totals and local exports include only guild members verified by this client's guild roster during the current session (plus your own character). Unverified records remain in Characters, labelled **Awaiting verification**.
 - GuildCraft checks automatically after login or a guild change. **Verify guild** (`/gc verify`) repeats the check. It requests the full roster, temporarily enabling offline members if needed. The previous offline filter is restored after 24 seconds, on logout or on guild change. An empty, incomplete or online-only response never establishes that someone left.
 - A missing character must be absent in two complete roster responses at least five seconds apart before becoming **Inactive - not in guild**. A partial response interrupts that check. The first absence hides the unverified character from recipe results but does not yet mark them inactive. Saved recipes and observations are never deleted by membership checks.
 - Returning guild members are shown again when present in the roster. **Hide locally** asks for confirmation and stays in effect until **Restore**, even after a return. Restore does not bypass membership verification.
-- **Pin** bookmarks a character at the top of the saved list. It does not show a non-member in recipe results. Pins and manual hiding are local to this installation and scoped to the current realm/guild; they are not relayed as deletions.
+- **Pin** bookmarks a character and places it first when **Pins first** is checked. It does not show a non-member in recipe results. Pins and manual hiding are local to this installation and scoped to the current realm/guild; they are not relayed as deletions.
 - Membership is checked against the guild roster, not `/who`. No `/who` result can mean offline, and does not prove a character is guildless. Inactive here means confirmed absent from your guild, not necessarily guildless.
 
 Older releases could delete departed members' local observations. This update preserves remaining data but cannot reconstruct observations already deleted unless another collector shares them again.

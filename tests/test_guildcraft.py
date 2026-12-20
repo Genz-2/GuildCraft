@@ -37,6 +37,14 @@ function methods:SetText(t) self.textValue=tostring(t or '') end
 function methods:GetText() return self.textValue or '' end
 function methods:SetChecked(value) self.checked=value and true or false end
 function methods:GetChecked() return self.checked end
+function methods:SetMinMaxValues(low,high) self.minimum,self.maximum=low,high end
+function methods:SetValueStep(step) self.step=step end
+function methods:SetValue(value)
+ value=math.max(self.minimum or value,math.min(self.maximum or value,value))
+ local old=self.value; self.value=value
+ if old~=value and self.scripts.OnValueChanged then self.scripts.OnValueChanged(self,value) end
+end
+function methods:GetValue() return self.value or 0 end
 function methods:Enable() self.disabled=false end
 function methods:Disable() self.disabled=true end
 function methods:Show() local old=self.shown; self.shown=true; if not old and self.scripts.OnShow then self.scripts.OnShow(self) end end
@@ -55,7 +63,7 @@ local function noOp() end
 for _,name in ipairs({'SetBackdrop','SetBackdropColor','SetBackdropBorderColor','SetFont','SetFontObject','SetTextColor',
  'SetJustifyH','SetTexCoord','SetAlpha','SetScale','SetFrameStrata','SetClampedToScreen','EnableMouse','EnableMouseWheel',
  'SetMovable','RegisterForDrag','StartMoving','StopMovingOrSizing','SetTextInsets','SetAutoFocus','SetMaxLetters',
- 'ClearFocus','SetFocus','HighlightText','SetWordWrap','SetNonSpaceWrap','SetFrameLevel','RegisterForClicks'}) do methods[name]=noOp end
+ 'ClearFocus','SetFocus','HighlightText','SetWordWrap','SetNonSpaceWrap','SetFrameLevel','RegisterForClicks','SetJustifyV','SetOrientation'}) do methods[name]=noOp end
 function CreateFrame(kind,name,parent,template)
  local f=setmetatable({kind=kind,name=name,parent=parent,template=template,scripts={},events={},shown=true},{__index=methods})
  frames[#frames+1]=f; if name then _G[name]=f end; return f
@@ -64,6 +72,8 @@ function methods:CreateFontString() return CreateFrame('FontString',nil,self) en
 function methods:CreateTexture() return CreateFrame('Texture',nil,self) end
 function methods:SetHighlightTexture(t) self.highlight=self:CreateTexture(); self.highlight:SetTexture(t) end
 function methods:GetHighlightTexture() return self.highlight end
+function methods:SetThumbTexture(t) self.thumb=self:CreateTexture(); self.thumb:SetTexture(t) end
+function methods:GetThumbTexture() return self.thumb end
 UIParent=CreateFrame('Frame'); UIParent:SetSize(1920,1080)
 Minimap=CreateFrame('Frame','Minimap',UIParent); Minimap:SetSize(140,140)
 function GetCursorPosition() return 180,100 end
@@ -1301,6 +1311,118 @@ class GuildCraftTests(unittest.TestCase):
         row.hide.scripts.OnClick(); assert(g:IsMemberVisible('Dave'))
         row.hide.scripts.OnClick(); guild='Another Guild'; g:UpdateContext(); w.confirm.scripts.OnClick()
         assert(not g:MemberState('Dave').hidden,'pending confirmation cannot affect another guild')
+        ''')
+
+    def test_character_columns_sort_both_directions_numeric_versions_and_unknown_last(self):
+        lua=client()
+        lua.execute('''
+        local g=GuildCraft; g.members={}; g.roster={}; g.verifiedMembers={}
+        local function Add(name,key,profession,version,checked,status)
+            g.members[name]={professions={[key]={name=profession,recipes={}}}}
+            g.roster[name]={online=status==1}
+            g.verifiedMembers[name]=status<=2 and true or nil
+            local state=g:MemberState(name); state.checkedAt=checked
+            state.inactive=status==4; state.hidden=status==5
+            if version then g.store.clientVersions[name]={version=version,seenAt=epoch} end
+        end
+        Add('Anna','3908','Tailoring','0.9.9',200,1)
+        Add('Berta','2259','Alchemy','0.10.0',100,2)
+        Add('Clara','2018','Blacksmithing','0.10.0-test.2',300,3)
+        Add('Dora','2259','Alchemy','0.10.0-test.10',400,4)
+        Add('Elsa','4036','Engineering',nil,nil,5)
+        local function Order(field,descending)
+            g.db.characterSort=field; g.db.characterSortDescending=descending
+            local names={}; local list,counts=g:GetCharacterList('')
+            assert(counts.total==5 and counts.online==1 and counts.inactive==1 and counts.hidden==1)
+            for _,e in ipairs(list) do names[#names+1]=e.name end
+            return table.concat(names,',')
+        end
+        assert(Order('name',false)=='Anna,Berta,Clara,Dora,Elsa')
+        assert(Order('name',true)=='Elsa,Dora,Clara,Berta,Anna')
+        assert(Order('status',false)=='Anna,Berta,Clara,Dora,Elsa')
+        assert(Order('status',true)=='Elsa,Dora,Clara,Berta,Anna')
+        assert(Order('professions',false)=='Berta,Dora,Clara,Elsa,Anna')
+        assert(Order('professions',true)=='Anna,Elsa,Clara,Berta,Dora')
+        assert(Order('version',false)=='Anna,Clara,Dora,Berta,Elsa')
+        assert(Order('version',true)=='Berta,Dora,Clara,Anna,Elsa')
+        assert(Order('checked',false)=='Berta,Anna,Clara,Dora,Elsa')
+        assert(Order('checked',true)=='Dora,Clara,Anna,Berta,Elsa')
+        g:MemberState('Dora').pinned=true
+        assert(Order('name',false)=='Dora,Anna,Berta,Clara,Elsa')
+        g.db.characterPinsFirst=false
+        assert(Order('name',false)=='Anna,Berta,Clara,Dora,Elsa')
+        local list,counts=g:GetCharacterList('Alchemy'); assert(#list==2 and counts.total==5)
+        g:ToggleCharacters(); local w=g.charactersWindow
+        w.headers.version.scripts.OnClick(); assert(g.db.characterSort=='version' and not g.db.characterSortDescending)
+        w.headers.version.scripts.OnClick(); assert(g.db.characterSortDescending and w.headers.version.arrow:GetText()=='v')
+        ''')
+        relog(lua)
+        lua.execute("local f,d,p=GuildCraft:CharacterSortSettings(); assert(f=='version' and d and not p,'sort and pin grouping persist across reload')")
+
+    def test_characters_scroll_search_hover_confirmation_and_row_reuse(self):
+        lua=client(scan=True)
+        lua.execute('''
+        local g=GuildCraft; local prof=g.character.professions['2259']; local original=g:Encode(prof)
+        local records=g:Count(g.records)
+        for i=1,30 do
+            local name=string.format('Crafter%02d',i)
+            g.members[name]={professions={['2259']=g:Copy(prof)}}
+            g.verifiedMembers[name]=true; g.roster[name]={online=true}
+        end
+        g:ToggleCharacters(); local w=g.charactersWindow
+        assert(#w.rows==7 and w.maxOffset==24 and w.scrollbar:IsShown())
+        local frameCount=#frames; local row=w.rows[1]
+        mouseFocus=row; row.scripts.OnEnter(); assert(GameTooltip.lines[1]=='Alice')
+        w.scripts.OnMouseWheel(w,-1)
+        assert(w.offset==3 and w.scrollbar:GetValue()==3 and row.entry.name=='Crafter03')
+        assert(GameTooltip.lines[1]=='Crafter03','hover follows the new row without moving the mouse')
+        w.scrollbar:SetValue(100); assert(w.offset==24 and w.rows[7].entry.name=='Crafter30')
+        w.scrollUp.scripts.OnClick(); assert(w.offset==23)
+        w.scrollDown.scripts.OnClick(); assert(w.offset==24)
+        row=w.rows[1]; local target=row.entry.name
+        row.hide.scripts.OnClick(); assert(w.pendingHide.name==target)
+        w.headers.name.scripts.OnClick(); assert(w.offset==0 and w.rows[1].entry.name=='Crafter30')
+        assert(w.pendingHide.name==target,'sorting must not retarget confirmation')
+        w.confirm.scripts.OnClick(); assert(g:MemberState(target).hidden and not g:MemberState('Crafter30').hidden)
+        w.search:SetText('Crafter30'); w.search.scripts.OnTextChanged(w.search)
+        assert(w.maxOffset==0 and w.offset==0 and not w.scrollbar:IsShown() and w.rows[1].entry.name=='Crafter30')
+        assert(not w.rows[2]:IsShown())
+        w.search:SetText('no match'); w.search.scripts.OnTextChanged(w.search)
+        assert(not w.rows[1]:IsShown() and not GameTooltip:IsShown())
+        w.search:SetText(''); w.search.scripts.OnTextChanged(w.search)
+        for i=1,24 do w.scrollbar:SetValue(i) end
+        assert(#frames==frameCount,'scrolling reuses seven rows instead of creating one frame per character')
+        assert(g:Count(g.records)==records and g:Encode(prof)==original,'browsing never removes profession information')
+        ''')
+
+    def test_character_rows_retain_full_professions_membership_versions_and_dates(self):
+        lua=client(scan=True)
+        lua.execute(r'''
+        local g=GuildCraft; local profs={}
+        for key,name in pairs({['2259']='Alchemy',['2018']='Blacksmithing',['7411']='Enchanting',['4036']='Engineering',
+            ['2108']='Leatherworking',['3908']='Tailoring',['2550']='Cooking',['3273']='First Aid'}) do
+            profs[key]={name=name,recipes={}}
+        end
+        g.members.Bob={professions=profs}; local state=g:MemberState('Bob'); state.pinned=true; state.checkedAt=epoch
+        g.store.clientVersions.Bob={version='0.8.2',seenAt=epoch-100}; g.sessionClientVersions.Bob=nil
+        g:ToggleCharacters(); local w=g.charactersWindow; local row=w.rows[1]
+        assert(row.entry.name=='Bob' and row.pinMarker:GetText()=='Pinned')
+        assert(row.state:GetText()=='Guild member - online' and row.version:GetText()=='v0.8.2 (cached)')
+        assert(row.checked:GetText():find(date('%d %b %Y',epoch),1,true))
+        row.scripts.OnEnter(); local tooltip=table.concat(GameTooltip.lines,'\n')
+        for _,p in pairs(profs) do
+            assert(row.professions:GetText():find(p.name,1,true) and tooltip:find(p.name,1,true))
+        end
+        assert(tooltip:find('Roster check: '..date('%d %b %Y %H:%M',epoch),1,true))
+        assert(tooltip:find('Reported: '..date('%d %b %Y %H:%M',epoch-100),1,true))
+        for _,element in ipairs({row.name,row.state,row.professions,row.version,row.checked,row.pin,row.hide}) do
+            local p=element.point; local x,y
+            if type(p[2])=='number' then x,y=p[2],p[3] else x,y=p[4],p[5] end
+            assert(x>=0 and x+element:GetWidth()<=row:GetWidth())
+            assert(-y>=0 and -y+element:GetHeight()<=row:GetHeight())
+        end
+        w.pinsFirst.scripts.OnClick(); assert(g.db.characterPinsFirst==false)
+        w.pinsFirst.scripts.OnClick(); assert(g.db.characterPinsFirst==true and w.rows[1].entry.name=='Bob')
         ''')
 
     def test_multiple_links_close_lingering_frame_and_clear_stale_busy_state(self):

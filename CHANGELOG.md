@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.9.0
+
+- Organize Characters into aligned columns for name, status, professions, addon version, roster check and actions.
+- Sort each data column in both directions, including numeric version sorting; remember sorting and optional Pins first grouping.
+- Add mouse-wheel scrolling, a draggable scrollbar and arrow controls, reusing seven rows for long lists.
+- Preserve full profession lists, verification status/dates, cached version reports and report dates in row tooltips; refresh the hovered character after scrolling.
+- Retain search, Verify guild, Pin / Unpin, confirmed Hide locally and Restore. Confirmation remains tied to the selected character across sorting and scrolling.
+- Keep observations, guild separation, manual profession opening and synchronization unchanged.
+
 ## 0.8.3
 
 - Disable automatic profession-link opening by default for new and existing installations, while keeping recipe and missing-list synchronization enabled.

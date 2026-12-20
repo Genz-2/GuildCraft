@@ -1,17 +1,15 @@
 GuildCraft is a guild profession directory for WoW 3.3.5 / Epoch Reborn.
 
-Download **GuildCraft-0.8.3.zip** and extract the **GuildCraft** folder into **Interface/AddOns**. Restart WoW for a first installation; use `/reload` for an update.
+Download **GuildCraft-0.9.0.zip** and extract the **GuildCraft** folder into **Interface/AddOns**. Restart WoW for a first installation; use `/reload` for an update.
 
-**Saved recipes and guild missing lists now share automatically without opening profession windows.** Automatic link opening is disabled by default for both new installations and upgrades from earlier versions.
+**Characters now has a clearer, sortable table** with columns for Character, Status, Professions, Version and Roster check. Click a heading to sort, then click again to reverse. Version sorting uses numeric version order. Sorting and the **Pins first** choice are saved across logins.
 
-Open your own profession or click a guild member's profession link to record visible recipes. Expand categories and clear filters to include everything. GuildCraft leaves the window you opened alone and shares the recorded information in the background. Your character does not need its own professions to receive shared data.
+**Scroll using the mouse wheel, scrollbar or arrow buttons.** The list reuses seven visible rows, even for large collections. A summary shows saved, online, inactive and hidden counts, and the footer shows your position and search results.
 
-Guild-chat links are still saved. A link from a player without GuildCraft does not reveal all recipes until somebody opens it, or another collector shares an existing scan. Saved observations can still be relayed later while the original crafter is offline.
+All previous information remains available: character names, professions, membership state, pins, roster-check dates, addon versions, cached markers and version-report dates. Profession names wrap in the table; hover a row for full details. The tooltip updates when the character beneath the mouse changes after scrolling or sorting.
 
-The header, status, guide and empty views explain this behavior. Successfully read manual links leave the unread queue.
+Search, **Verify guild**, **Pin / Unpin**, confirmed **Hide locally** and **Restore** remain available. Sorting or scrolling cannot change the character targeted by an already-open hide confirmation. Hiding remains local and does not delete recipes.
 
-Optional: `/gc autolinks on` explicitly restores automatic opening; `/gc autolinks off` disables it while retaining synchronization. `/gc import` requests one pass through unread links and will open profession windows. These options are not required for sharing. Later explicit choices are remembered.
-
-Existing collections, categories and sorting preferences are retained. Recipe synchronization remains compatible with older versions, including **0.6.1** and **0.8.x**; missing-list sharing requires **0.8.0+**. Each collector controls its own windows, so users on older releases should update to receive the new default.
+Saved recipes and missing lists still synchronize without automatic profession windows by default. Existing observations and preferences are retained; recipe synchronization remains compatible with older collectors, including **0.6.1** and **0.8.x**. Missing-list sharing requires **0.8.0+**.
 
 [Guide](https://github.com/Genz-2/GuildCraft#readme) | [Report a problem](https://github.com/Genz-2/GuildCraft/issues)
