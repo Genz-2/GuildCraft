@@ -5,7 +5,7 @@ A guild profession directory for **World of Warcraft 3.3.5 / Epoch Reborn**. Bro
 **[Download GuildCraft](https://github.com/Genz-2/GuildCraft/releases/latest)** | [Report a problem](https://github.com/Genz-2/GuildCraft/issues) | [Changelog](CHANGELOG.md)
 
 - Capture profession links posted in guild chat, including links from players without this addon.
-- Read queued links automatically and share observations with other online GuildCraft users.
+- Share recorded recipes and missing lists automatically without opening profession windows.
 - Keep separate collections for each realm and guild, including characters on the same account in different guilds.
 - Verify guild membership, retain archived observations, and manage crafters through the Characters list.
 - Open from the minimap book; click **?** for the guide. Your character does not need its own professions.
@@ -42,7 +42,7 @@ Then use `/reload` in game. The public HTTPS clone does not require a GitHub acc
 
 ## Compatibility
 
-For **WoW 3.3.5 / Epoch Reborn**, Interface **30300**. Version **0.8.2** keeps the existing recipe protocol and exchanges recipes with **0.5.3, 0.6.0, 0.6.1, 0.7.0, 0.8.0 and 0.8.1**. Shared missing lists require **0.8.0 or later** at both ends. The 0.3.x/0.4.x observation format is retained. Your character can read guild members' profession links and receive shared recipes without having any professions of its own.
+For **WoW 3.3.5 / Epoch Reborn**, Interface **30300**. Version **0.8.3** keeps the existing recipe protocol and exchanges recipes with older collectors, including **0.5.3, 0.6.0, 0.6.1, 0.7.0 and 0.8.x**. Shared missing lists require **0.8.0 or later** at both ends. The 0.3.x/0.4.x observation format is retained. Your character can receive shared recipes and read guild members' profession links without having any professions of its own.
 
 A character in a different guild starts with that guild's own collection. Data is collected from visible professions, guild-chat links and other online collectors; it is not copied from another guild.
 
@@ -50,15 +50,19 @@ A character in a different guild starts with that guild's own collection. Data i
 
 1. **Left-click the minimap book** to open GuildCraft, or type **`/gc`** or **`/guildcraft`**. Right-click the book or click **?** for the guide. If you use a minimap button drawer (such as EpochTools), the book can appear inside it. Otherwise drag it around the minimap; its position is saved.
 2. Open each of your own professions. Clear filters and expand categories so all recipes are visible. They are scanned automatically. Reopen a profession after learning recipes; no scan button is required.
-3. Guildies can **link their professions in guild chat even without GuildCraft**. Links seen while you are online are saved automatically.
-4. Link reading runs in the background, even with GuildCraft closed. It waits during combat, casting, crafting, movement, falling, taxi travel, typing, held mouse/modifier buttons, or other game windows such as bags, loot, quests, mail, the map and confirmation dialogs. It waits three seconds after movement or those interactions stop. It opens saved links one at a time, clears the linked view's filters, expands its categories, reads the recipes, restores available filters, and closes its imported window. You may briefly see the normal profession window during this process. If you start moving or open another game window during an import, it cancels its own imported view and retries later. It does not close a profession you selected yourself.
+3. Guildies can **link their professions in guild chat even without GuildCraft**. Links seen while you are online are saved automatically. Click a link yourself to record its visible recipes; expand categories and clear filters to include everything.
+4. **Profession links no longer open automatically by default**, including after upgrading from an earlier release. A saved link alone does not populate all recipes: somebody must open it, or another collector must share recipes already recorded. Your manually opened profession window stays open.
 5. GuildCraft automatically exchanges saved collections with other online GuildCraft users at login and after changes. A background check every 5-6 minutes recovers missed updates, deferring while transfers are busy. Collections remain available after their original crafters go offline. No sync button is required.
 
 The addon listens to **guild chat**, not officer chat, whispers or public channels. It cannot retrieve messages sent while no collector was online. An ordinary item link does not establish that its poster can craft the item. Forwarded profession links are attributed to the owner reported by the game, not automatically to the person who posted them.
 
-Automatic link reading also closes the exact profession tooltip created by that operation. Existing item tooltips and later manual link clicks are preserved. Rank IDs in profession links are valid: for example, an Artisan Enchanting link can use 13920 while GuildCraft stores Enchanting under its base ID 7411. A reader does not need to learn that profession rank.
+Rank IDs in profession links are valid: for example, an Artisan Enchanting link can use 13920 while GuildCraft stores Enchanting under its base ID 7411. A reader does not need to learn that profession rank.
 
-Failed links are retried automatically after increasing delays: **30 seconds, 2 minutes, 10 minutes, then every 30 minutes** while online. Untried links take priority so a failed link does not hold up the others. The footer shows any pause or retry delay. Automatically opened views are closed after scanning; a profession you switch to yourself is left open. `/gc import` optionally queues an immediate retry pass, while `/gc autolinks off` pauses reading and `/gc autolinks on` resumes it. These commands are only needed for troubleshooting. A link may remain unread if the server cannot resolve it, its owner cannot be identified as a guild member, or the client does not expose the necessary data.
+### Optional automatic link opening
+
+Sharing does not require automatic opening. If you explicitly want GuildCraft to open saved links, use **`/gc autolinks on`**. This opt-in persists across later logins; **`/gc autolinks off`** returns to the default and leaves synchronization enabled. **`/gc import`** requests a single pass through unread links and will also open profession windows.
+
+When enabled, opening waits during combat, casting, crafting, movement, typing, held mouse/modifier buttons and other game windows, followed by three quiet seconds. It opens links one at a time and closes only its own imported views and tooltips. Failed automatic attempts retry after **30 seconds, 2 minutes, 10 minutes, then every 30 minutes** while online. Your manual profession windows and item links are preserved. A link may remain unread if the server cannot resolve it, its owner cannot be identified as a guild member, or the client does not expose the necessary data.
 
 ## Characters and verified guild membership
 
@@ -163,7 +167,7 @@ A separate local program can read that saved JSON and publish it to Discord usin
 | `/gc scan` | Scan the visible recipes in your own or a linked guild profession |
 | `/gc sync` | Request shared observations; limited to once every 30 seconds |
 | `/gc import` | Queue a pass through eligible unread saved profession links |
-| `/gc autolinks on` / `/gc autolinks off` | Enable or disable automatic opening/scanning; chat links are still saved |
+| `/gc autolinks on` / `/gc autolinks off` | Explicitly enable automatic profession windows, or disable them (default); synchronization continues |
 | `/gc export` | Enable/update local JSON export; reload/logout writes it to disk |
 | `/gc exportoff` | Disable local export |
 | `/gc resetmine` | Clear this character's saved recipes and relay removal records |

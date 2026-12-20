@@ -197,7 +197,7 @@ def legacy_source(name, tag='v0.5.3'):
     return subprocess.check_output(['git', '-C', str(ROOT), 'show', tag + ':' + name]).decode('utf-8-sig')
 
 
-def client(name='Alice', scan=False, before_login=None, legacy=False):
+def client(name='Alice', scan=False, before_login=None, legacy=False, auto_links=False):
     runtime = LuaRuntime(unpack_returned_tuples=True)
     runtime.execute(MOCK)
     runtime.globals().player = name
@@ -208,6 +208,8 @@ def client(name='Alice', scan=False, before_login=None, legacy=False):
     if before_login:
         runtime.execute(before_login)
     runtime.execute('GuildCraft:Initialize(); GuildCraft:UpdateRoster()')
+    if auto_links:
+        runtime.execute('GuildCraft.db.autoLinks=true')
     if scan:
         runtime.execute('GuildCraft.tradeOpen=true; GuildCraft:Scan()')
     return runtime
@@ -704,7 +706,7 @@ class GuildCraftTests(unittest.TestCase):
         ''')
 
     def test_auto_queue_uses_original_links_when_link_api_returns_invalid_local_data(self):
-        lua = client(before_login="skillLines={}")
+        lua = client(auto_links=True, before_login="skillLines={}")
         lua.execute('''
         local g=GuildCraft; local oldSpell=GetSpellInfo
         function GetSpellInfo(id)
@@ -760,7 +762,7 @@ class GuildCraftTests(unittest.TestCase):
                 ''')
 
     def test_clicking_another_link_from_same_crafter_preserves_manual_window(self):
-        lua = client()
+        lua = client(auto_links=True)
         lua.execute('''
         local g=GuildCraft
         function GetTradeSkillListLink() return nil end
@@ -776,7 +778,7 @@ class GuildCraftTests(unittest.TestCase):
         ''')
 
     def test_higher_rank_links_resolve_to_all_eight_supported_professions(self):
-        lua = client()
+        lua = client(auto_links=True)
         lua.execute('''
         local g=GuildCraft; local oldSpell=GetSpellInfo
         local professions={
@@ -811,7 +813,7 @@ class GuildCraftTests(unittest.TestCase):
     def test_artisan_link_cleans_automatic_itemref_tooltip_without_own_professions(self):
         for level in (1,80):
             with self.subTest(level=level):
-                lua=client(before_login="skillLines={}; profession='Enchanting'")
+                lua=client(auto_links=True, before_login="skillLines={}; profession='Enchanting'")
                 lua.execute(ITEMREF_FIXTURE)
                 lua.globals().level=level
                 lua.execute('''
@@ -831,7 +833,7 @@ class GuildCraftTests(unittest.TestCase):
                 ''')
 
     def test_capture_tooltip_cleanup_preserves_existing_and_new_manual_links(self):
-        lua=client()
+        lua=client(auto_links=True)
         lua.execute(ITEMREF_FIXTURE)
         lua.execute('''
         local g=GuildCraft
@@ -850,7 +852,7 @@ class GuildCraftTests(unittest.TestCase):
         ''')
 
     def test_failed_trade_open_clears_only_the_automatic_rank_tooltip(self):
-        lua=client()
+        lua=client(auto_links=True)
         lua.execute('''
         ItemRefTooltip=CreateFrame('GameTooltip','ItemRefTooltip'); ItemRefTooltip:Hide()
         function SetItemRef(raw) ItemRefTooltip:Show(); ItemRefTooltip:SetHyperlink(raw); error('trade link cannot be opened') end
@@ -861,7 +863,7 @@ class GuildCraftTests(unittest.TestCase):
         ''')
 
     def test_two_characters_in_different_guilds_collect_and_retain_separate_directories(self):
-        lua = client(scan=True)
+        lua = client(auto_links=True, scan=True)
         lua.execute('''
         GuildCraft:PublishProfession('Dave','2259',GuildCraft:Copy(GuildCraft.character.professions['2259']),'link',{observedAt=epoch})
         player='Bob'; guild='Other Guild'; roster={{'Bob',true},{'Eve',true}}
@@ -904,7 +906,7 @@ class GuildCraftTests(unittest.TestCase):
         self.assertLessEqual(sum(msg == 'Q' for _, msg in packets), 2, 'at most one scheduled check per client in this interval')
 
     def test_automatic_link_backoff_recovers_without_manual_retry(self):
-        lua = client()
+        lua = client(auto_links=True)
         lua.execute('''
         local g=GuildCraft; local open=SetItemRef; local calls=0
         function SetItemRef(...)
@@ -936,7 +938,7 @@ class GuildCraftTests(unittest.TestCase):
         ]
         for active, finished in cases:
             with self.subTest(activity=active):
-                lua=client()
+                lua=client(auto_links=True)
                 lua.execute('''
                 function GetUnitSpeed() return speed or 0 end
                 function IsFalling() return falling end
@@ -962,7 +964,7 @@ class GuildCraftTests(unittest.TestCase):
                 ''')
 
     def test_movement_interrupts_only_the_addons_own_imported_view(self):
-        lua=client()
+        lua=client(auto_links=True)
         lua.execute('''
         local g=GuildCraft; function GetUnitSpeed() return speed or 0 end
         g:CaptureChat('|Htrade:2259:300:300:D4:AAAA|h[Alchemy]|h','Dave',nil,nil,nil,nil,nil,nil,nil,nil,nil,'0xD4')
@@ -979,20 +981,67 @@ class GuildCraftTests(unittest.TestCase):
         assert(not g.importJob and closeCount==closed and g.tradeOpen,'a manually selected profession stays open')
         ''')
 
-    def test_automation_upgrade_and_later_explicit_pause_persist(self):
-        lua = client(before_login="GuildCraftDB={autoLinks=false,characters={},guilds={}}")
+    def test_upgrade_disables_automatic_opening_but_later_explicit_choices_persist(self):
+        lua = client(before_login="GuildCraftDB={autoLinks=true,automationVersion=1,characters={},guilds={}}")
         lua.execute('''
-        local g=GuildCraft; assert(g.db.autoLinks and g.db.automationVersion==1)
+        local g=GuildCraft; assert(g.db.autoLinks==false and g.db.automationVersion==2)
         g.events.scripts.OnEvent(nil,'TRADE_SKILL_SHOW')
         clock=1; g.events.scripts.OnUpdate(nil,1)
         assert(g.character.professions['2259'],'own profession scans automatically from the game event')
-        SlashCmdList.GUILDCRAFT('autolinks off'); assert(not g.db.autoLinks)
         ''')
         relog(lua)
         lua.execute('assert(GuildCraft.db.autoLinks==false)')
+        lua.execute("SlashCmdList.GUILDCRAFT('autolinks on'); assert(GuildCraft.db.autoLinks)")
+        relog(lua)
+        lua.execute("assert(GuildCraft.db.autoLinks==true); SlashCmdList.GUILDCRAFT('autolinks off')")
+        relog(lua)
+        lua.execute('assert(GuildCraft.db.autoLinks==false)')
+
+    def test_default_shares_recipes_and_missing_lists_without_opening_saved_links(self):
+        alice,bob=client(scan=True),client('Bob')
+        alice.execute(CODEX_FIXTURE)
+        alice.execute('''
+        local g=GuildCraft; assert(g.db.autoLinks==false)
+        PrepareCatalogue(); g:BuildMissingReport()
+        g:CaptureChat('|Htrade:2259:300:300:D4:AAAA|h[Alchemy]|h','Dave',nil,nil,nil,nil,nil,nil,nil,nil,nil,'0xD4')
+        ''')
+        network({'Alice':alice,'Bob':bob},steps=260)
+        for lua in (alice,bob):
+            lua.execute('''
+            local g=GuildCraft
+            assert(g.db.autoLinks==false and g:CaptureQueueCounts()==1)
+            for i=1,2000 do clock=clock+1; g:CaptureTick(clock) end
+            g:ImportNextLink()
+            assert(#openedLinks==0 and closeCount==0 and not g.importJob,'receiving links or elapsed time must never open windows by default')
+            g:Toggle(); g:SelectProfession('all')
+            assert(g.window.automationStatus:GetText():find('Manual link opening',1,true))
+            ''')
+        bob.execute('''
+        local g=GuildCraft
+        assert(g:Count(g.members.Alice.professions['2259'].recipes)==2)
+        assert(g:MissingReport() and g:MissingReport().count==3)
+        assert(not next(g.character.professions),'a receiver does not need professions')
+        g:SetRecipeView('missingGuild'); assert(#g.recipeList==3 and #openedLinks==0)
+        local raw='trade:2259:300:300:D4:AAAA'
+        SetItemRef(raw); g.events.scripts.OnEvent(nil,'TRADE_SKILL_SHOW')
+        clock=clock+1; g.events.scripts.OnUpdate(nil,1)
+        assert(g:Count(g.members.Dave.professions['2259'].recipes)==2)
+        assert(g.store.inbox[g:LinkID(raw)].state=='scanned' and g:CaptureQueueCounts()==0)
+        assert(#openedLinks==1 and closeCount==0 and g.tradeOpen,'a manually opened profession stays open')
+        ''')
+        relog(bob)
+        bob.execute('assert(GuildCraft.db.autoLinks==false)')
+        carol=client('Carol')
+        network({'Bob':bob,'Carol':carol},steps=260,start=5000)
+        carol.execute('''
+        local g=GuildCraft
+        assert(g.members.Alice and g.members.Dave and g:MissingReport())
+        for i=1,100 do clock=clock+1; g:CaptureTick(clock) end
+        assert(#openedLinks==0 and not g.db.autoLinks,'offline observations relay without opening profession links')
+        ''')
 
     def test_idle_repeat_count_one_reads_automatically_with_guildcraft_open(self):
-        lua = client()
+        lua = client(auto_links=True)
         lua.execute('''
         local g=GuildCraft; g:Toggle()
         g:CaptureChat('|Htrade:2259:300:300:D4:AAAA|h[Alchemy]|h','Dave',nil,nil,nil,nil,nil,nil,nil,nil,nil,'0xD4')
@@ -1038,7 +1087,7 @@ class GuildCraftTests(unittest.TestCase):
         ''')
 
     def test_combat_pause_does_not_expire_an_active_link_and_empty_queue_is_not_busy(self):
-        lua = client()
+        lua = client(auto_links=True)
         lua.execute('''
         local g=GuildCraft
         combat=true; g:ImportNextLink(true)
@@ -1255,7 +1304,7 @@ class GuildCraftTests(unittest.TestCase):
         ''')
 
     def test_multiple_links_close_lingering_frame_and_clear_stale_busy_state(self):
-        lua = client()
+        lua = client(auto_links=True)
         lua.execute('''
         local g=GuildCraft
         TradeSkillFrame=CreateFrame('Frame'); TradeSkillFrame:Hide()
@@ -1285,7 +1334,7 @@ class GuildCraftTests(unittest.TestCase):
         ''')
 
     def test_failed_link_does_not_starve_later_links_and_unsupported_ignored(self):
-        lua = client()
+        lua = client(auto_links=True)
         lua.execute('''
         local g=GuildCraft; local open=SetItemRef
         function SetItemRef(raw,...) if not raw:find(':D4:',1,true) then open(raw,...) end end
@@ -1322,7 +1371,7 @@ class GuildCraftTests(unittest.TestCase):
         ''')
 
     def test_auto_capture_without_addon_waits_and_restores_filters(self):
-        lua = client()
+        lua = client(auto_links=True)
         lua.execute('''
         local g=GuildCraft
         local msg='Crafting! |cffffd000|Htrade:2259:300:300:D4:AAAA|h[Alchemy]|h|r'
@@ -1343,7 +1392,7 @@ class GuildCraftTests(unittest.TestCase):
         ''')
 
     def test_forwarded_link_uses_owner_and_user_switch_is_not_closed(self):
-        lua = client()
+        lua = client(auto_links=True)
         lua.execute('''
         local g=GuildCraft
         g:CaptureChat('|Htrade:2259:300:300:D4:AAAA|h[Alchemy]|h','Bob',nil,nil,nil,nil,nil,nil,nil,nil,nil,'0xB0')

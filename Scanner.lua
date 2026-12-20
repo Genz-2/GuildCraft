@@ -118,6 +118,12 @@ function GC:Scan(manual)
         observedAt = context and context.observedAt, link = context and context.raw,
         complete = full and not incomplete,
     })
+    if context and context.raw and not self.importJob and not incomplete then
+        local id = self:LinkID(context.raw)
+        local entry = self.store.inbox[id]
+        if entry then entry.state = "scanned" end
+        if self.captureRetryAt then self.captureRetryAt[id] = nil end
+    end
     self:Changed()
     if changed then
         self.announceAt = GetTime() + 3

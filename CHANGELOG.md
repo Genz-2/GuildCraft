@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.8.3
+
+- Disable automatic profession-link opening by default for new and existing installations, while keeping recipe and missing-list synchronization enabled.
+- Continue recording professions and guild links that the player opens manually; mark successfully read saved links as scanned.
+- Explain manual opening in the status, empty views and guide, without presenting it as paused synchronization.
+- Retain explicit `/gc import` and `/gc autolinks on` options for users who choose to open queued links. Later explicit choices persist.
+- Preserve existing observations, guild separation, browsing preferences and synchronization compatibility.
+
 ## 0.8.2
 
 - Close the exact ItemRefTooltip created by automatic profession-link reading, including failed opening attempts.

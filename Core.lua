@@ -1,4 +1,4 @@
-GuildCraft = { version = "0.8.2", prefix = "GuildCraft2", roster = {}, peers = {} }
+GuildCraft = { version = "0.8.3", prefix = "GuildCraft2", roster = {}, peers = {} }
 local GC = GuildCraft
 local UNKNOWN_ICON = "Interface\\Icons\\INV_Misc_QuestionMark"
 GC.unknownIcon = UNKNOWN_ICON
@@ -229,10 +229,12 @@ end
 function GC:Initialize()
     GuildCraftDB = GuildCraftDB or { version = 1, characters = {}, guilds = {} }
     self.db = GuildCraftDB
-    -- This release makes automatic collection the default for existing installations too.
-    -- A later explicit /gc autolinks off still persists across logins.
-    if not self.db.automationVersion then
-        self.db.autoLinks, self.db.automationVersion = true, 1
+    -- Share saved observations without opening links, including on upgrade.
+    -- A later explicit opt-in remains available and persists across logins.
+    if (tonumber(self.db.automationVersion) or 0) < 2 then
+        self.db.autoLinks, self.db.automationVersion = false, 2
+    elseif self.db.autoLinks ~= true then
+        self.db.autoLinks = false
     end
     -- Apply the new browsing defaults once, then retain the user's later choices.
     if (tonumber(self.db.browseDefaultsVersion) or 0) < 2 then
@@ -312,8 +314,8 @@ SlashCmdList.GUILDCRAFT = function(message)
     elseif message == "help" or message == "?" then GC:ShowHelp()
     elseif message == "scan" then GC:Scan(true)
     elseif message == "import" then GC:ImportNextLink(true)
-    elseif message == "autolinks on" then GC.db.autoLinks = true; GC:Changed(); GC:Print("Automatic guild-link scanning enabled.")
-    elseif message == "autolinks off" then GC.db.autoLinks = false; GC.manualCapture = nil; GC:CancelCapture(); GC:Changed(); GC:Print("Links are still saved. Click a link or use /gc import to scan it.")
+    elseif message == "autolinks on" then GC.db.autoLinks = true; GC:Changed(); GC:Print("Automatic link opening enabled. Profession windows may open while you are idle.")
+    elseif message == "autolinks off" then GC.db.autoLinks = false; GC.manualCapture = nil; GC:CancelCapture(); GC:Changed(); GC:Print("Automatic link opening disabled. Saved recipes still sync. Click a profession link to read it.")
     elseif message == "export" then GC.db.exportEnabled = true; GC:UpdateExport(true); GC:Print("Export prepared. /reload or logout writes GuildCraftExportJSON to GuildCraft.lua in SavedVariables.")
     elseif message == "exportoff" then GC.db.exportEnabled = false; GuildCraftExportJSON = nil; GC:Print("Automatic local export disabled.")
     elseif message == "resetmine" then

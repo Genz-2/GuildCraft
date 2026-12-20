@@ -132,13 +132,13 @@ local HELP_PAGES = {
     }},
     { title = "Sharing & links", sections = {
         {"Guildies do not all need the addon", "A guildie can link their profession in guild chat. GuildCraft saves links it sees while you are online. Ordinary item links do not prove that the sender knows a recipe. Messages missed by every collector cannot be recovered."},
-        {"Automatic reading", "Saved links are read in the background. Reading waits during combat, casting, crafting, movement, typing, held mouse/modifier buttons, or other game windows such as bags, loot, quests, mail and the map. After movement or interaction stops, it waits three seconds. GuildCraft opens one link, reads it and closes its imported profession window; you may briefly see this window. A profession you select yourself is left open. Ordinary addon synchronization continues while reading is paused."},
-        {"Automatic retries", "Failed links are retried after increasing delays: 30 seconds, 2 minutes, 10 minutes, then every 30 minutes while online. New links are processed first. The footer explains pauses and retries. /gc autolinks off pauses reading; /gc autolinks on resumes it. /gc import is an optional troubleshooting command to retry sooner. Some invalid or outdated links still need to be posted again by their owner."},
+        {"Sharing without opening windows", "Saved recipes and guild missing lists synchronize automatically. GuildCraft does not open profession links by default, including after this update. Open your own profession or click a guild profession link to record visible recipes. Guild-chat links are still saved, but saving a link alone does not read all its recipes. Other collectors can share recipes they have already recorded."},
+        {"Optional link opening", "/gc autolinks on explicitly enables background opening of saved links. It waits during movement and other game interactions, then opens and closes its own imported profession window. Failed links retry after 30 seconds, 2 minutes, 10 minutes, then every 30 minutes. /gc autolinks off disables opening while keeping synchronization enabled. /gc import requests one pass through unread links and will open profession windows. These options are not required for sharing."},
         {"Collectors can meet later", "Players can collect different links while the other is offline. When both collectors are online together, GuildCraft automatically exchanges saved observations, including data received from others. A periodic check every 5-6 minutes recovers missed updates; active transfers finish first. The original crafters can be offline. The footer shows transfer progress."},
     }},
     { title = "Commands & export", sections = {
         {"Window and guide", "/gc or /guildcraft - open or close the directory.\n/gc help or /gc ? - open this guide.\nYou can also use the minimap book and ? button. Drag either window to move it; Escape closes it."},
-        {"Scanning and sharing", "/gc scan - record visible recipes in the open profession.\n/gc sync - exchange saved observations (30-second request cooldown).\n/gc import - queue a pass through unread saved links.\n/gc status - show unread links, retry count and the current pause reason.\n/gc autolinks on - enable automatic reading.\n/gc autolinks off - stop reading; still save links."},
+        {"Scanning and sharing", "/gc scan - record visible recipes in the open profession.\n/gc sync - exchange saved observations without opening windows.\n/gc import - explicitly open and read unread saved links once.\n/gc status - show sharing and unread-link status.\n/gc autolinks on - opt into automatic profession windows.\n/gc autolinks off - disable automatic opening (default); keep syncing."},
         {"Characters and verification", "/gc characters - open the saved character list.\n/gc verify - check the full guild roster, including offline members.\nCharacters offers Pin, Hide locally (with confirmation) and Restore. Pins are bookmarks, not exceptions to guild membership. Missing characters require two complete checks before becoming inactive. Their recipes remain saved. A returning member is shown again unless you hid them manually. Hiding and pins apply only to your installation."},
         {"Local export for a future bridge", "/gc export - enable/update the local JSON export.\n/gc exportoff - disable it.\nAfter enabling, /reload or normal logout writes GuildCraftExportJSON into your account's SavedVariables/GuildCraft.lua file. A separate local bridge can read it. GuildCraft does not send anything to Discord; WoW addons cannot make arbitrary HTTP requests."},
         {"Clear your own recorded recipes", "/gc resetmine - clear this character's saved recipes and share removal records with other collectors. Reopen each current profession afterwards to record it again. Use this deliberately; it changes the shared directory."},
@@ -337,7 +337,7 @@ function GC:BuildUI()
     local close = CreateFrame("Button", nil, window, "UIPanelCloseButton")
     close:SetPoint("TOPRIGHT", -7, -7)
     close:SetScript("OnClick", function() window:Hide() end)
-    window.automationStatus = SingleLine(Label(window, "Automatic sharing and link reading", 11, 366, -35, 356, C.muted), 15)
+    window.automationStatus = SingleLine(Label(window, "Automatic sharing / Manual link opening", 11, 366, -35, 356, C.muted), 15)
     local toolbarX = 740
     window.toolbar = {}
     local function ToolbarButton(text, width, click)
@@ -588,7 +588,7 @@ function GC:BuildSummary()
     child:SetSize(800, 390)
     scroll:SetScrollChild(child)
     panel.scroll, panel.child, panel.cards = scroll, child, {}
-    panel.empty = Label(panel, "No verified professions to display for this character or guild yet.\nEach guild has its own collection.\n\nOpen this character's professions with all categories visible.\nGuildies can also link their professions in guild chat.\nGuildCraft reads those links and shares with online addon users automatically.\n\nPreviously saved guild characters may be awaiting roster verification.", 13, 65, -185, 720, C.muted)
+    panel.empty = Label(panel, "No verified professions to display for this character or guild yet.\nEach guild has its own collection.\n\nOpen your own professions or click a guildie's profession link.\nGuildCraft records visible recipes and shares them automatically.\nOther collectors can share their saved recipes without opening windows.\n\nPreviously saved guild characters may be awaiting roster verification.", 13, 65, -185, 720, C.muted)
     panel.empty:SetJustifyH("CENTER")
     panel.note = Label(panel, "Choose a profession to browse its recipes, materials and guild crafters.", 11, 22, -503, 800, C.muted)
 end
@@ -667,7 +667,7 @@ function GC:RefreshUI()
     w.mine.text:SetTextColor(unpack(not normal and C.muted or (self.mineOnly and C.accent or {0.9, 0.93, 0.96})))
     self:RefreshRecipeOptions()
     if self.showSummary then w.recipeOptions:Hide() end
-    w.automationStatus:SetText(self.db.autoLinks == false and "Automatic sharing / Link reading paused" or "Automatic sharing and link reading")
+    w.automationStatus:SetText(self.db.autoLinks == true and "Automatic sharing / Automatic link opening" or "Automatic sharing / Manual link opening")
     local scope, query, onlineOnly, mineOnly = self.selectedProf, self.query, self.onlineOnly, self.mineOnly
     if self.showSummary then scope, query, onlineOnly, mineOnly = "all", "", false, false end
     local professions, list, browseNotice, report = self:GetBrowseCatalogue(scope, query, onlineOnly, mineOnly, view)
@@ -770,7 +770,7 @@ function GC:RefreshUI()
     end
     if #list == 0 then
         w.empty:Show()
-        w.empty:SetText(not normal and ((browseNotice or "") .. "\n\nNo matching entries in this view. Try another profession or search.") or (#profList == 0 and "Open your professions or let guildies link theirs in guild chat.\n\nGuildCraft reads saved links automatically when the game allows it.\n\nCollections are shared automatically with other addon users." or "No matching recipes yet.\n\nTry another search or turn off the filters.\n\nNew profession links are scanned automatically. Failed attempts are retried later."))
+        w.empty:SetText(not normal and ((browseNotice or "") .. "\n\nNo matching entries in this view. Try another profession or search.") or (#profList == 0 and "Open your professions or click a guildie's profession link to record recipes.\n\nSaved collections are shared automatically with other addon users, without opening profession windows." or "No matching recipes yet.\n\nTry another search or turn off the filters.\n\nOpen a profession or click a guild link to record more recipes."))
     else w.empty:Hide() end
     w.page:SetText(#display > 0 and string.format("%d - %d of %d", self.recipeOffset + 1, self.recipeOffset + visible, #display) or "No recipes yet")
     self:RefreshRecipeHover(true)
@@ -886,7 +886,7 @@ function GC:RefreshStatus()
     local received, total = 0, 0
     for _, transfer in pairs(self.incoming or {}) do received = received + transfer.count; total = total + transfer.parts end
     local pending, retry, nextRetry = self:CaptureQueueCounts()
-    local state = "Guild chat links are saved automatically. Collections can be shared later, even when the crafter is offline."
+    local state = "Saved recipes sync automatically. Open a profession or click a guild link to record more."
     if self.importJob then
         local reason = self:CaptureWaitReason()
         state = reason and ("Link reading paused. " .. reason .. " Resumes automatically.") or "Reading a saved profession link... You can keep GuildCraft open."
@@ -896,7 +896,7 @@ function GC:RefreshStatus()
     elseif self.missingOutgoing then state = "Sharing the guild missing list... Keep playing while the sync finishes."
     elseif pending > 0 then
         local reason = self:CaptureWaitReason()
-        if not self.manualCapture and self.db.autoLinks == false then reason = "Link reading is paused. Use /gc autolinks on to resume."
+        if not self.manualCapture and self.db.autoLinks ~= true then reason = "Click a profession link to read it. Saved recipes still sync."
         elseif not self.manualCapture and pending == retry and not reason then
             reason = "Retrying automatically in " .. math.max(1, math.ceil((nextRetry or GetTime()) - GetTime())) .. " seconds."
         end

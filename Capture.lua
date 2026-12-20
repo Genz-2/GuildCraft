@@ -336,7 +336,8 @@ end
 
 function GC:PrintCaptureStatus()
     local pending, retry = self:CaptureQueueCounts()
-    local reason = self:CaptureWaitReason() or (self.importJob and "Reading a profession link.") or "Ready to read links."
+    local reason = not self.manualCapture and self.db.autoLinks ~= true and "Automatic opening is off. Saved recipes still sync; click a profession link to read it."
+        or self:CaptureWaitReason() or (self.importJob and "Reading a profession link.") or "Ready to read links."
     local own = 0
     for key, prof in pairs(self.character.professions) do
         if self:ProfessionOrder(key) then own = own + self:Count(prof.recipes) end
@@ -352,6 +353,7 @@ function GC:ImportNextLink(manual)
         if self.importJob then self:Print("Already reading a link. The remaining saved links are queued."); return end
     end
     if self.importJob then return end
+    if not self.manualCapture and self.db.autoLinks ~= true then return end
     self.captureAttempts = self.captureAttempts or {}
     local chosen, chosenID
     for id, entry in pairs(self.store.inbox) do
@@ -399,7 +401,7 @@ function GC:CaptureTick(now)
     if not self.guildName then return end
     local job = self.importJob
     if not job then
-        if (self.db.autoLinks ~= false or self.manualCapture) and now >= (self.captureAt or 0) then
+        if (self.db.autoLinks == true or self.manualCapture) and now >= (self.captureAt or 0) then
             self.captureAt = now + 2
             self:ImportNextLink()
         end

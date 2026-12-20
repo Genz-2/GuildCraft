@@ -1,6 +1,6 @@
 local GC = GuildCraft
 GC.updateURL = "https://github.com/Genz-2/GuildCraft/releases/latest"
-GC.releaseNotes = "Close profession-rank tooltips created by automatic link reading, preserve manual item links, and prevent the scanner from blocking on its own tooltip."
+GC.releaseNotes = "Saved recipes and missing lists sync without automatic profession windows. Open professions or click guild links yourself; automatic opening is opt-in."
 
 local function Stable(value)
     if type(value) ~= "string" or #value > 24 then return end
