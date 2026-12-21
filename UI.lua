@@ -145,6 +145,7 @@ local HELP_PAGES = {
     { title = "Browsing", sections = {
         {"Find a recipe or crafter", "Choose All recipes to search across professions, or select a profession to narrow the search. Search by recipe, category, profession or crafter. Hide offline and Show my recipes filter recorded guild recipes. The sliders icon offers categories and sorting; Categories + Skill + Desc is the default. Unknown skill requirements appear last."},
         {"Known / Missing", "Use the tabs above Summary. Known shows recorded guild recipes. Missing compares saved scans with TMPZ-LootCodex by Thempz and its Data addon. Choose Guild or Me above the content. Me requires your own catalogue and profession scan. Offline guild knowledge counts, including locally hidden members. A yellow progress bar shows loading, comparison and guild sync. Ready comparisons are reused for faster browsing; new saved data refreshes them."},
+        {"Recipe sources", "Select a recipe in Known or Missing. RECIPE SOURCES shows where its teaching item is obtained, using TMPZ-LootCodex by Thempz. Drops, vendors, quests, zones and chances appear when recorded. Alternative recipe items are listed separately. Only the selected recipe is queried and cached; this adds no guild-sync packets. Unknown sources are labelled as unrecorded. Materials and guild crafters remain below the sources."},
         {"Shared missing lists", "Open Missing with TMPZ-LootCodex by Thempz installed to generate and automatically share the guild missing list. Other GuildCraft 0.8.0+ users can receive and relay it without LootCodex. Shared lists show their original collector and date; hover the source for details. Recipients remove recipes already recorded in their own guild collection. Shared lists contain IDs, not materials or a full catalogue. Missing means not recorded, so unscanned recipes may already be known."},
         {"Items and materials", "Hover an item or reagent for its tooltip; click to inspect it. Shift-click inserts a link into an open chat edit box. View recipe opens the recipe link. Material counts compare requirements with YOUR bags."},
         {"Who can make it?", "The crafter list shows recorded recipe knowledge. Click a crafter to prepare a whisper, which you send yourself. Hover for the source and observation date. Online status comes from the guild roster; Cached means current status is unavailable."},
@@ -561,6 +562,9 @@ function GC:BuildUI()
     child.recipeButton:SetScript("OnLeave", function() GameTooltip:Hide() end)
     child.hint = Label(child, "Shift-click an item to insert its link into chat.", 9, 140, -99, 305, C.muted)
     child.description = Label(child, "", 11, 16, -133, 430)
+    child.sourceTitle = Label(child, "RECIPE SOURCES", 10, 16, -175, 430, C.accent)
+    child.sources = Label(child, "", 11, 16, -194, 430)
+    child.sourceCredit = Label(child, "", 9, 16, -215, 430, C.muted)
     child.materialTitle = Label(child, "MATERIALS", 10, 16, -175, 430, C.accent)
     child.materialNote = Label(child, "Counts show what you have in your bags.", 9, 16, -191, 430, C.muted)
     child.reagentRows, child.crafterRows = {}, {}
@@ -804,9 +808,10 @@ function GC:RefreshDetail(entry)
     local d = self.window.detail
     for _, row in ipairs(d.reagentRows) do row:Hide() end
     for _, row in ipairs(d.crafterRows) do row:Hide() end
-    local elements = { d.output, d.recipeButton, d.hint, d.description, d.materialTitle, d.materialNote, d.crafterTitle, d.crafterNote }
+    local elements = { d.output, d.recipeButton, d.hint, d.description, d.sourceTitle, d.sources, d.sourceCredit,
+        d.materialTitle, d.materialNote, d.crafterTitle, d.crafterNote }
     for _, frame in ipairs(elements) do if entry then frame:Show() else frame:Hide() end end
-    if not entry then d.empty:Show(); d:SetHeight(525); return end
+    if not entry then self:GetRecipeSources(nil); d.empty:Show(); d:SetHeight(525); return end
     d.empty:Hide()
     local r = entry.recipe
     d.output.recipe, d.output.link = r, self:ItemLink(r.itemID, r.name) or self:RecipeLink(r)
@@ -819,14 +824,23 @@ function GC:RefreshDetail(entry)
     local quantity = tostring(r.minMade or 1)
     if r.maxMade and r.maxMade ~= r.minMade then quantity = quantity .. " - " .. r.maxMade end
     d.output.meta:SetText((r.itemID or 0) > 0 and ((r.catalogueOnly and "Crafted item" or ("Creates " .. quantity)) .. "  /  " .. (r.category or "")) or ("Enchantment / " .. (r.category or "")))
-    d.recipeButton.link = r.recipeItemID and self:ItemLink(r.recipeItemID, r.recipeItemName) or self:RecipeLink(r)
+    local sourceInfo = self:GetRecipeSources(entry)
+    local recipeItem = r.recipeItemID or sourceInfo.recipeItemID
+    d.recipeButton.link = recipeItem and self:ItemLink(recipeItem, r.recipeItemName or sourceInfo.recipeItemName) or self:RecipeLink(r)
     if not d.recipeButton.link then d.recipeButton:Hide() end
     local description = r.description or ""
     if entry.catalogue then
         description = description .. (description ~= "" and "\n\n" or "") .. (r.sharedMissing and "From a shared guild missing list, checked against your saved guild recipes. Unscanned recipes may already be known. Install TMPZ-LootCodex by Thempz for a full local comparison, materials and skill requirements." or "Compared with TMPZ-LootCodex by Thempz. Not recorded in the saved scans; unscanned recipes may already be known. Alternative recipes that make the same item are grouped.")
     end
     d.description:SetText(description)
-    local materialY = 150 + d.description:GetStringHeight()
+    local sourceY = 150 + d.description:GetStringHeight()
+    d.sourceTitle:SetPoint("TOPLEFT", 16, -sourceY)
+    d.sources:SetPoint("TOPLEFT", 16, -sourceY - 19)
+    d.sources:SetText(sourceInfo.text)
+    local creditY = sourceY + 23 + d.sources:GetStringHeight()
+    d.sourceCredit:SetPoint("TOPLEFT", 16, -creditY)
+    d.sourceCredit:SetText(sourceInfo.credit)
+    local materialY = creditY + (sourceInfo.credit ~= "" and 27 or 12)
     d.materialTitle:SetPoint("TOPLEFT", 16, -materialY)
     d.materialNote:SetPoint("TOPLEFT", 16, -materialY - 17)
     for i, reagent in ipairs(r.reagents or {}) do

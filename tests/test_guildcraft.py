@@ -371,6 +371,128 @@ class GuildCraftTests(unittest.TestCase):
         for _, row in ipairs(w.profRows) do assert(-row.point[3]+row.height<466,'profession buttons fit above Characters') end
         ''')
 
+    def test_recipe_sources_optional_and_known_missing_use_teaching_items_only(self):
+        lua=client(scan=True)
+        lua.execute('''
+        local g=GuildCraft;g:Toggle();g:SelectProfession('2259')
+        assert(g.window.detail.sources:GetText():find('Install TMPZ-LootCodex',1,true))
+        assert(g.window.detail.materialTitle:IsShown() and g.window.detail.crafterTitle:IsShown())
+        assert(not g.recipeSourceJob and not g.catalogueJob)
+        ''')
+        lua.execute(CODEX_FIXTURE)
+        lua.execute('''
+        local g=GuildCraft;local calls={}
+        local drop={kind='B',name='Synthetic Dragon',zone='Synthetic Cavern',chance=12.5}
+        LootCodex.GetSources=function(id)
+            assert(id==800101,'only the recipe item may be queried, never its crafted output')
+            calls[#calls+1]=id
+            return {drop,{kind='V',name='Synthetic Vendor',zone='Synthetic Village'},
+                {kind='Q',name='Synthetic Quest',zone='Synthetic Hills',stock=true}}
+        end
+        LootCodex.DescribeSource=function(source)
+            local prefix=source.kind=='V' and 'Vendor: ' or source.kind=='Q' and 'Quest: ' or ''
+            return prefix..source.name..' / '..source.zone..(source.chance and ' / 12.5%' or '')..(source.stock and '*' or '')
+        end
+        function ShowSources(entry)
+            g.selectedRecipe=entry.key;g:RefreshDetail(entry)
+            for i=1,100 do clock=clock+.1;g:RecipeSourcesTick(clock);if not g.recipeSourceJob then break end end
+            assert(not g.recipeSourceJob);g:RefreshDetail(entry)
+        end
+        local prof={name='Alchemy',rank=200,maxRank=300,scanned=epoch,recipes={
+            s50001={name='Synthetic Missing Potion',spellID=50001,itemID=500101,category='Potions',reagents={}}
+        }}
+        g:PublishProfession('Bob','2259',prof,'link',{observedAt=epoch})
+        local before=g:Encode(g.members.Bob.professions['2259']);local controls=#g.controls
+        local _,known=g:GetCatalogue('2259','Synthetic Missing',false,false)
+        assert(#known==1 and not known[1].recipe.recipeItemID)
+        ShowSources(known[1])
+        local body=g.window.detail.sources:GetText()
+        assert(body:find('Drop: Synthetic Dragon',1,true) and body:find('Synthetic Cavern',1,true))
+        assert(body:find('Vendor: Synthetic Vendor',1,true) and body:find('Quest: Synthetic Quest',1,true))
+        assert(body:find('12.5%',1,true) and body:find('Epoch may differ',1,true))
+        assert(g.window.detail.recipeButton.link:find('item:800101',1,true))
+        assert(#calls==1 and not g.recipeCatalogue and codexLoads==0,'Known source lookup does not load the full catalogue')
+        PrepareCatalogue();g:SetRecipeView('missingMe')
+        local _,mine=g:GetBrowseCatalogue('2259','Synthetic Missing',false,false,'missingMe')
+        assert(#mine==1 and mine[1].recipe==known[1].recipe,'personal missing may use a guild crafter recipe without catalogue metadata')
+        ShowSources(mine[1]);assert(g.window.detail.sources:GetText()==body and #calls==1)
+        assert(g:Encode(g.members.Bob.professions['2259'])==before and #g.controls==controls)
+        assert(drop.name=='Synthetic Dragon' and drop.chance==12.5 and not drop.guildcraft)
+        assert(g.window.detail.sourceCredit:GetText()=='Sources: TMPZ-LootCodex by Thempz')
+        local d=g.window.detail
+        assert(-d.materialTitle.point[3]>-d.sources.point[3]+d.sources:GetStringHeight())
+        assert(d.crafterTitle:IsShown() and #d.crafterRows>0)
+        ''')
+
+    def test_recipe_sources_grouped_variants_enchants_trainers_and_unknowns(self):
+        lua=client(scan=True)
+        lua.execute(CODEX_FIXTURE)
+        lua.execute('''
+        local g=GuildCraft;local calls={}
+        LootCodexSources.craft[500101]={{'Alchemy',100,800101,''},{'Alchemy',100,800102,''},
+            {'Alchemy',100,800101,''},{'Tailoring',100,800103,''}}
+        LootCodexSources.enchant={{600201,'Synthetic Ward','Effect',100,800104,''}}
+        LootCodex.GetSources=function(id) calls[#calls+1]=id;return {{kind='U',name='Source '..id,zone='Zone',chance=1}} end
+        -- The formatter is optional; the local fallback retains source kind/location/chance.
+        local entry={profKey='2259',recipe={name='Output',itemID=500101,spellID=1}}
+        local result=g:BuildRecipeSources(entry,function() end)
+        assert(#calls==2 and calls[1]==800101 and calls[2]==800102)
+        assert(result.text:find('Alternative recipe items',1,true) and result.text:find('Source 800102',1,true))
+        assert(result.text:find('Zone',1,true) and result.text:find('1.00%',1,true))
+        entry={profKey='7411',recipe={name='Enchant',spellID=600201,itemID=0}}
+        result=g:BuildRecipeSources(entry,function() end)
+        assert(calls[3]==800104 and result.recipeItemID==800104,'enchant spell IDs resolve to their formula item')
+        entry={profKey='2259',recipe={name='Brew',itemID=118,spellID=2330}}
+        result=g:BuildRecipeSources(entry,function() end)
+        assert(not result.recipeItemID and result.text:find('not recorded',1,true))
+        assert(not result.text:find('Trainer:',1,true),'zero recipe item is not proof of trainer availability')
+        LootCodex.TrainerReq=function(prof,item) assert(prof=='Alchemy' and item==118);return 125 end
+        result=g:BuildRecipeSources(entry,function() end)
+        assert(result.text:find('Trainer: Alchemy (skill 125;',1,true) and #calls==3)
+        LootCodex.TrainerReq=nil
+        entry.recipe.itemID=999999;result=g:BuildRecipeSources(entry,function() end)
+        assert(result.text:find('not recorded',1,true) and #calls==3)
+        LootCodex.GetSources=function() return {} end
+        entry.recipe.recipeItemID=800101;result=g:BuildRecipeSources(entry,function() end)
+        assert(result.text:find('No source recorded for this recipe item',1,true))
+        LootCodex.GetSources=function() error('provider unavailable') end
+        result=g:BuildRecipeSources(entry,function() end)
+        assert(result.text:find('Source lookup is currently unavailable',1,true))
+        ''')
+
+    def test_recipe_source_jobs_are_selected_only_batched_cached_and_refreshable(self):
+        lua=client(scan=True)
+        lua.execute(CODEX_FIXTURE)
+        lua.execute('''
+        local g=GuildCraft;local calls,formatted=0,0;local version='First'
+        LootCodex.GetSources=function(id)
+            assert(id==800101);calls=calls+1
+            local list={};for i=1,100 do list[i]={kind='U',name=version..i,zone='Zone'} end;return list
+        end
+        LootCodex.DescribeSource=function(source) formatted=formatted+1;return source.name end
+        local entry={key='synthetic',profKey='2259',recipe={name='Output',itemID=500101,spellID=1},crafters={}}
+        g:Toggle();g:SelectProfession('2259');g:RefreshDetail(entry)
+        assert(g.window.detail.sources:GetText()=='Loading recipe sources...' and calls==0)
+        clock=.1;g:RecipeSourcesTick(clock);assert(calls==1 and formatted==32 and g.recipeSourceJob)
+        g.window:Hide();for i=1,10 do clock=clock+.1;g:RecipeSourcesTick(clock) end
+        assert(formatted==32,'hidden windows do no source work')
+        g.window:Show();g:RefreshDetail(entry)
+        while g.recipeSourceJob do
+            local before=formatted;clock=clock+.1;g:RecipeSourcesTick(clock)
+            assert(formatted-before<=32)
+        end
+        g:RefreshDetail(entry);local body=g.window.detail.sources:GetText()
+        assert(body:find('First100',1,true) and calls==2,'reselected lookup replaces the abandoned selection')
+        for i=1,50 do g:RefreshDetail(entry);clock=clock+.1;g:RecipeSourcesTick(clock) end
+        assert(calls==2 and not g.catalogueJob,'repeat refreshes reuse sources without loading the catalogue')
+        version='Updated';clock=clock+31;g:RecipeSourcesTick(clock)
+        assert(g.recipeSourceJob);g:RefreshDetail(entry);assert(g.window.detail.sources:GetText()==body,'keep ready information during refresh')
+        while g.recipeSourceJob do clock=clock+.1;g:RecipeSourcesTick(clock) end
+        g:RefreshDetail(entry);assert(g.window.detail.sources:GetText():find('Updated100',1,true))
+        assert(calls==3 and #openedLinks==0,'source lookup never opens a profession')
+        g:RefreshDetail(nil);assert(not g.recipeSourceEntry and not g.recipeSourceJob and not g.window.detail.sources:IsShown())
+        ''')
+
     def test_missing_uses_raw_provider_data_after_visible_loading_state(self):
         lua=client(scan=True)
         lua.execute(CODEX_FIXTURE)
@@ -624,7 +746,7 @@ class GuildCraftTests(unittest.TestCase):
         ''')
 
     def test_061_and_080_still_exchange_recipes_with_quieter_build(self):
-        for tag in ('v0.6.1','v0.8.0','v0.9.0'):
+        for tag in ('v0.6.1','v0.8.0','v0.9.0','v0.9.1'):
             with self.subTest(version=tag):
                 alice,bob=client(scan=True),client('Bob',scan=True,legacy=tag)
                 alice.execute(CODEX_FIXTURE)

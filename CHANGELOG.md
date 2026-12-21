@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.10.0
+
+- Add a Recipe Sources section to Known and Missing recipe details using the installed TMPZ-LootCodex by Thempz.
+- Resolve the teaching recipe/formula item before requesting drops, vendors, quests and other sources; preserve zones, drop chances and provider notes.
+- Include all matching recipe-item alternatives for a grouped crafted output, and show trainer availability only when recorded by LootCodex.
+- Query only the selected recipe in small steps and cache results; retain materials, crafter details and detail scrolling.
+- Keep source metadata local. Saved observations, missing-list sharing and the guild sync protocol are unchanged.
+
 ## 0.9.1
 
 - Load only LootCodex data needed by Missing, avoiding the full item-search index while retaining valid learned item overrides read-only.

@@ -1,4 +1,4 @@
-GuildCraft = { version = "0.9.1", prefix = "GuildCraft2", roster = {}, peers = {} }
+GuildCraft = { version = "0.10.0", prefix = "GuildCraft2", roster = {}, peers = {} }
 local GC = GuildCraft
 local UNKNOWN_ICON = "Interface\\Icons\\INV_Misc_QuestionMark"
 GC.unknownIcon = UNKNOWN_ICON
@@ -301,6 +301,7 @@ GC.events:SetScript("OnUpdate", function(_, elapsed)
     GC:SharedCatalogueTick()
     GC:SharedNameTick(now)
     GC:MissingComparisonTick()
+    GC:RecipeSourcesTick(now)
     GC.uiElapsed = (GC.uiElapsed or 0) + elapsed
     if GC.uiElapsed >= 0.3 then
         GC.uiElapsed = 0

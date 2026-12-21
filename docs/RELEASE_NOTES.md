@@ -1,13 +1,13 @@
 GuildCraft is a guild profession directory for WoW 3.3.5 / Epoch Reborn.
 
-Download **GuildCraft-0.9.1.zip** and extract the **GuildCraft** folder into **Interface/AddOns**. Restart WoW for a first installation; use `/reload` for an update.
+Download **GuildCraft-0.10.0.zip** and extract the **GuildCraft** folder into **Interface/AddOns**. Restart WoW after updating to load all addon files. Saved recipes and settings are retained.
 
-**Missing is faster to reopen, search and scroll.** Completed comparisons and sorted results are reused until saved recipe knowledge or guild membership changes. First-time loading reads the needed LootCodex data without building its full item-search index. Recipe preparation and large comparisons run in small batches.
+**See where a recipe is obtained in both Known and Missing.** The new **RECIPE SOURCES** section uses your installed **TMPZ-LootCodex by Thempz** to show recorded drops, vendors, quests and other sources, including zones and drop chances when available.
 
-**A yellow progress bar and clear status show what is happening:** loading the catalogue, comparing saved recipes, receiving guild data or sharing a list. A ready list remains usable during background sync. Progress updates no longer rebuild the whole list for every received chunk.
+Sources belong to the recipe or formula that teaches the craft. Alternative recipe items for the same grouped output are listed separately. Trainer availability is shown when recorded by LootCodex; unknown sources remain marked as unrecorded. Standard-WoW quest notes are retained.
 
-Shared lists resolve names in batches and retry only names that are still unavailable. Guild changes cancel pending comparisons, and unfinished work cannot publish an empty missing list.
+**Only the selected recipe is queried, and results are cached.** A loading message appears while its sources are prepared. Materials, guild crafters and detail scrolling remain available below the new section. Source information stays local and adds no guild-sync packets.
 
-The sortable, scrollable **Characters** table remains available. Saved observations and preferences are retained. Automatic profession opening stays off by default, and recipe and missing-list synchronization remains compatible with **0.9.0** and earlier supported versions. Missing-list sharing requires **0.8.0+**. Local catalogue comparisons use **TMPZ-LootCodex by Thempz** and its Data addon.
+Existing recipe and missing-list synchronization remains compatible with **0.9.1** and earlier supported versions. Automatic profession opening stays off by default. The responsive Missing view and sortable Characters table are retained.
 
 [Guide](https://github.com/Genz-2/GuildCraft#readme) | [Report a problem](https://github.com/Genz-2/GuildCraft/issues)

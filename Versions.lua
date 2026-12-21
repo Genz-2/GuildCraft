@@ -1,6 +1,6 @@
 local GC = GuildCraft
 GC.updateURL = "https://github.com/Genz-2/GuildCraft/releases/latest"
-GC.releaseNotes = "Faster Missing browsing with cached comparisons, small loading batches, and clear loading, comparison and guild-sync progress."
+GC.releaseNotes = "Recipe sources in Known and Missing: drops, vendors, quests and recorded trainers from TMPZ-LootCodex. Selected-recipe lookups stay local and cached."
 
 local function Stable(value)
     if type(value) ~= "string" or #value > 24 then return end
