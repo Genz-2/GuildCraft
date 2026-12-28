@@ -1,6 +1,6 @@
 local GC = GuildCraft
 GC.updateURL = "https://github.com/Genz-2/GuildCraft/releases/latest"
-GC.releaseNotes = "Character professions show specializations in Characters, crafters, personal views and searches. Reports sync separately without changing recipe compatibility."
+GC.releaseNotes = "Cleaner header. The unread-links status now shows /gc import to read saved profession links in one pass. Sharing and opening preferences are unchanged."
 
 local function Stable(value)
     if type(value) ~= "string" or #value > 24 then return end

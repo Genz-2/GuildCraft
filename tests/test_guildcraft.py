@@ -1417,7 +1417,8 @@ class GuildCraftTests(unittest.TestCase):
             g:ImportNextLink()
             assert(#openedLinks==0 and closeCount==0 and not g.importJob,'receiving links or elapsed time must never open windows by default')
             g:Toggle(); g:SelectProfession('all')
-            assert(g.window.automationStatus:GetText():find('Manual link opening',1,true))
+            assert(not g.window.automationStatus)
+            assert(g.window.status:GetText():find('1 unread profession links. Use /gc import',1,true))
             ''')
         bob.execute('''
         local g=GuildCraft

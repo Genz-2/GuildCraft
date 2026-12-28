@@ -1,13 +1,11 @@
 GuildCraft is a guild profession directory for WoW 3.3.5 / Epoch Reborn.
 
-Download **GuildCraft-0.11.0.zip** and extract the **GuildCraft** folder into **Interface/AddOns**. Restart WoW after updating to load all addon files. Saved recipes and settings are retained.
+Download **GuildCraft-0.11.1.zip** and extract the **GuildCraft** folder into **Interface/AddOns**. When updating from 0.11.0, use **/reload** to load this update. Restart WoW when updating from an older version to load all addon files. Saved recipes and settings are retained.
 
-**Characters now show profession specializations**, such as **Leatherworking (Tribal)**, **Engineering (Gnomish)** and **Blacksmithing (Armorsmith)**. The labels also appear in crafter details/tooltips, personal profession views and search. Generic guild categories retain their profession names.
+**The window header is cleaner:** the Automatic sharing / Manual link opening text has been removed.
 
-Specializations are detected automatically on the character using the addon. Learning, switching or unlearning updates the report without opening a profession window. Guild members need **0.11.0+** to report and relay specializations. Reports remain available while their character is offline; unreported specializations are not guessed from profession links.
+**Unread profession links now show how to read them.** Use **/gc import** to read the saved queue in one pass. GuildCraft opens links one at a time when it is safe to do so. The count refers to saved links, not unique characters. This command does not enable permanent automatic opening.
 
-**Recipe sync with older versions is retained.** Specializations use small separate messages through the existing sender limit and do not require re-sending a whole profession. Guild collections remain separate. The bridge export includes a display label and specialization while preserving the original profession name and key.
-
-The existing Recipe Sources section, responsive Missing view and sortable Characters table are retained. Automatic profession opening stays off by default.
+Automatic recipe sharing, link-opening preferences, specializations, recipe sources and compatibility with older collectors are unchanged.
 
 [Guide](https://github.com/Genz-2/GuildCraft#readme) | [Report a problem](https://github.com/Genz-2/GuildCraft/issues)

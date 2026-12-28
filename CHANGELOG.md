@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.11.1
+
+- Remove the Automatic sharing / Manual link opening text from the window header.
+- Show /gc import in the unread profession links status so saved links are easier to read in one pass.
+- Retain saved data, automatic recipe sharing and existing link-opening preferences.
+
 ## 0.11.0
 
 - Show character-specific profession specializations, such as Leatherworking (Tribal), in Characters, crafter details/tooltips, personal views and search.

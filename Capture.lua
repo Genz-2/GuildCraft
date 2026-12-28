@@ -336,7 +336,7 @@ end
 
 function GC:PrintCaptureStatus()
     local pending, retry = self:CaptureQueueCounts()
-    local reason = not self.manualCapture and self.db.autoLinks ~= true and "Automatic opening is off. Saved recipes still sync; click a profession link to read it."
+    local reason = not self.manualCapture and self.db.autoLinks ~= true and "Automatic opening is off. Saved recipes still sync; use /gc import to read saved links."
         or self:CaptureWaitReason() or (self.importJob and "Reading a profession link.") or "Ready to read links."
     local own = 0
     for key, prof in pairs(self.character.professions) do

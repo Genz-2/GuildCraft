@@ -360,7 +360,6 @@ function GC:BuildUI()
     local close = CreateFrame("Button", nil, window, "UIPanelCloseButton")
     close:SetPoint("TOPRIGHT", -7, -7)
     close:SetScript("OnClick", function() window:Hide() end)
-    window.automationStatus = SingleLine(Label(window, "Automatic sharing / Manual link opening", 11, 366, -35, 356, C.muted), 15)
     local toolbarX = 740
     window.toolbar = {}
     local function ToolbarButton(text, width, click)
@@ -704,7 +703,6 @@ function GC:RefreshUI()
     w.mine.text:SetTextColor(unpack(not normal and C.muted or (self.mineOnly and C.accent or {0.9, 0.93, 0.96})))
     self:RefreshRecipeOptions()
     if self.showSummary then w.recipeOptions:Hide() end
-    w.automationStatus:SetText(self.db.autoLinks == true and "Automatic sharing / Automatic link opening" or "Automatic sharing / Manual link opening")
     local scope, query, onlineOnly, mineOnly = self.selectedProf, self.query, self.onlineOnly, self.mineOnly
     if self.showSummary then scope, query, onlineOnly, mineOnly = "all", "", false, false end
     local professions, list, browseNotice, report, pending = self:GetBrowseCatalogue(scope, query, onlineOnly, mineOnly, view)
@@ -998,11 +996,11 @@ function GC:RefreshStatus()
     elseif self.missingOutgoing then state = "Sharing the guild missing list... Keep playing while the sync finishes."
     elseif pending > 0 then
         local reason = self:CaptureWaitReason()
-        if not self.manualCapture and self.db.autoLinks ~= true then reason = "Click a profession link to read it. Saved recipes still sync."
+        if not self.manualCapture and self.db.autoLinks ~= true then reason = "Use /gc import to read the saved queue."
         elseif not self.manualCapture and pending == retry and not reason then
             reason = "Retrying automatically in " .. math.max(1, math.ceil((nextRetry or GetTime()) - GetTime())) .. " seconds."
         end
-        state = pending .. " unread links. " .. (reason or "Reading automatically. You can keep GuildCraft open.")
+        state = pending .. " unread profession links. " .. (reason or "Reading automatically. You can keep GuildCraft open.")
     elseif not self.guildName then state = "Personal collection. Join a guild to share professions." end
     self.window.status:SetText(state)
     local update = self:AvailableUpdate()
