@@ -85,3 +85,7 @@ python tools/export_savedvariables.py "C:\Games\Epoch Reborn\World of Warcraft 3
 The converter extracts only the quoted `GuildCraftExportJSON` value and validates its JSON/schema. It never evaluates Lua from the file. It requires Python but no extra packages.
 
 The future Discord component can read `guildcraft.json` or call the converter's `read_export(path)` function. Keep webhook/bot credentials in that external component, outside the shared addon data. No network publisher, scheduled task or background service is installed by GuildCraft 0.3.0.
+
+## Profession display labels (0.11.0+)
+
+Profession entries also contain `displayName`, for example `Leatherworking (Tribal)`, and an optional `specialization`, for example `Tribal`. The original `name` stays `Leatherworking` and `key` stays `2108`. Missing specialization metadata is omitted, not inferred. These are additive fields; API and schema version 1 remain unchanged.

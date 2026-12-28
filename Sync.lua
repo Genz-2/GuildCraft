@@ -11,6 +11,7 @@ function GC:ResetSync()
     self.missingIncoming, self.missingOutgoing, self.missingRequested, self.missingSentAt = nil, nil, nil, nil
     self.sharedMissingCache, self.missingCheckAt = nil, nil
     self.sharedCatalogueJob = nil
+    self.specializationIDs, self.specializationRequests, self.specializationReplies = nil, nil, nil
     self.missingComparison, self.missingComparisonJob, self.missingComparisonError = nil, nil, nil
     self.missingReportDirty = true
 end
@@ -24,6 +25,7 @@ function GC:Announce()
     if not self.guildName then return end
     if self.manifestIDs then self.manifestRefresh = true; return end
     self.manifestIDs, self.manifestIndex = self:SortedKeys(self.records), 1
+    self:AnnounceSpecializations()
 end
 
 function GC:ManifestPacket()
@@ -115,7 +117,9 @@ function GC:Receive(prefix, message, channel, sender)
         return
     end
     local f = self:ReadFields(message)
-    if command == "MH" or command == "MW" or command == "MB" or command == "MD" then
+    if command == "SH" or command == "SW" or command == "SP" then
+        self:ReceiveSpecializations(command, f, channel, who, sender)
+    elseif command == "MH" or command == "MW" or command == "MB" or command == "MD" then
         self:ReceiveMissing(command, f, channel, who, sender)
     elseif command == "V" then
         self:ReceiveVersion(f, channel)
@@ -182,6 +186,7 @@ function GC:SyncTick(now, elapsed)
     if self.sendElapsed < 0.4 then return end
     self.sendElapsed = 0
     local packet = table.remove(self.controls, 1)
+    if not packet then packet = self:SpecializationManifestPacket() end
     if not packet and self.manifestIDs and (not self.lastWasManifest or not self.transfers[1]) then
         packet = self:ManifestPacket()
         self.lastWasManifest = packet and true or false

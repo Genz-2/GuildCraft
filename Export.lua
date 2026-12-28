@@ -39,6 +39,8 @@ function API.GetSnapshot()
             if GC:ProfessionOrder(key) then
             local p = GC.members[name].professions[key]
             local prof = { key = key, name = p.name, rank = p.rank, maxRank = p.maxRank, observedAt = p.scanned or 0, recipes = {} }
+            prof.displayName = GC:ProfessionLabel(name, key, p)
+            prof.specialization = GC:ProfessionSpecialization(name, key)
             for _, recipeKey in ipairs(GC:SortedKeys(p.recipes)) do
                 local r = p.recipes[recipeKey]
                 local recipe = { key = recipeKey, name = r.name, spellID = r.spellID or 0, itemID = r.itemID or 0,

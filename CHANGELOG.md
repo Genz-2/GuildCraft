@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.11.0
+
+- Show character-specific profession specializations, such as Leatherworking (Tribal), in Characters, crafter details/tooltips, personal views and search.
+- Detect learned specialization spells automatically at login and after spell/skill changes; handle learning, switching and unlearning without reopening professions.
+- Add compact, guild-scoped specialization reports with offline relay and the existing message-rate limit; preserve the recipe observation format for older clients.
+- Keep guild category names generic, retain archived character details, and extend the bridge snapshot with displayName and optional specialization fields.
+
 ## 0.10.0
 
 - Add a Recipe Sources section to Known and Missing recipe details using the installed TMPZ-LootCodex by Thempz.

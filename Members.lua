@@ -139,7 +139,7 @@ function GC:GetCharacterList(query)
     for name, member in pairs(self.members) do
         local professions = {}
         for key, prof in pairs(member.professions) do
-            if self:ProfessionOrder(key) then professions[#professions + 1] = { key = key, name = prof.name } end
+            if self:ProfessionOrder(key) then professions[#professions + 1] = { key = key, name = self:ProfessionLabel(name, key, prof) } end
         end
         table.sort(professions, function(a, b) return self:ProfessionOrder(a.key) < self:ProfessionOrder(b.key) end)
         local names = {}

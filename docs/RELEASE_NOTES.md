@@ -1,13 +1,13 @@
 GuildCraft is a guild profession directory for WoW 3.3.5 / Epoch Reborn.
 
-Download **GuildCraft-0.10.0.zip** and extract the **GuildCraft** folder into **Interface/AddOns**. Restart WoW after updating to load all addon files. Saved recipes and settings are retained.
+Download **GuildCraft-0.11.0.zip** and extract the **GuildCraft** folder into **Interface/AddOns**. Restart WoW after updating to load all addon files. Saved recipes and settings are retained.
 
-**See where a recipe is obtained in both Known and Missing.** The new **RECIPE SOURCES** section uses your installed **TMPZ-LootCodex by Thempz** to show recorded drops, vendors, quests and other sources, including zones and drop chances when available.
+**Characters now show profession specializations**, such as **Leatherworking (Tribal)**, **Engineering (Gnomish)** and **Blacksmithing (Armorsmith)**. The labels also appear in crafter details/tooltips, personal profession views and search. Generic guild categories retain their profession names.
 
-Sources belong to the recipe or formula that teaches the craft. Alternative recipe items for the same grouped output are listed separately. Trainer availability is shown when recorded by LootCodex; unknown sources remain marked as unrecorded. Standard-WoW quest notes are retained.
+Specializations are detected automatically on the character using the addon. Learning, switching or unlearning updates the report without opening a profession window. Guild members need **0.11.0+** to report and relay specializations. Reports remain available while their character is offline; unreported specializations are not guessed from profession links.
 
-**Only the selected recipe is queried, and results are cached.** A loading message appears while its sources are prepared. Materials, guild crafters and detail scrolling remain available below the new section. Source information stays local and adds no guild-sync packets.
+**Recipe sync with older versions is retained.** Specializations use small separate messages through the existing sender limit and do not require re-sending a whole profession. Guild collections remain separate. The bridge export includes a display label and specialization while preserving the original profession name and key.
 
-Existing recipe and missing-list synchronization remains compatible with **0.9.1** and earlier supported versions. Automatic profession opening stays off by default. The responsive Missing view and sortable Characters table are retained.
+The existing Recipe Sources section, responsive Missing view and sortable Characters table are retained. Automatic profession opening stays off by default.
 
 [Guide](https://github.com/Genz-2/GuildCraft#readme) | [Report a problem](https://github.com/Genz-2/GuildCraft/issues)

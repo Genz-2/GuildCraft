@@ -182,7 +182,7 @@ end
 -- Cache only derived, session-local comparisons. Recipe records and the wire
 -- format are unchanged. A cheap input snapshot detects guild/scan/visibility changes.
 function GC:MissingInputs(catalogue)
-    local parts = { self.contextKey or "", tostring(catalogue), tostring(self.members) }
+    local parts = { self.contextKey or "", tostring(catalogue), tostring(self.members), tostring(self.specializationRevision or 0) }
     local profiles, own = {}, {}
     for key, prof in pairs(self.character.professions) do
         own[key] = prof
@@ -217,6 +217,7 @@ function GC:BuildMissingComparison(catalogue, profiles, ownProfiles, step)
     end
     for _, value in ipairs(profiles) do
         local name, key, prof = value.name, value.key, value.prof
+        local professionLabel = self:ProfessionLabel(name, key, prof)
         local summary = result.summaries[key]
         if value.visible then
             if not summary then
@@ -240,6 +241,7 @@ function GC:BuildMissingComparison(catalogue, profiles, ownProfiles, step)
                             if not match.seen[name] then
                                 match.seen[name] = true
                                 match.crafters[#match.crafters + 1] = { name = name, rank = prof.rank, maxRank = prof.maxRank,
+                                    professionLabel = professionLabel,
                                     scanned = recipe.observedAt or prof.scanned, source = recipe.source or prof.source or "self",
                                     observer = recipe.observer or prof.observer or name }
                             end
@@ -264,7 +266,10 @@ function GC:BuildMissingComparison(catalogue, profiles, ownProfiles, step)
                 knownByMe = mine and true or false, catalogue = true }
             table.sort(entry.crafters, function(a, b) return a.name < b.name end)
             local terms = { entry.recipe.name or "", entry.recipe.category or "", entry.profName or "", entry.recipe.recipeItemName or "" }
-            for _, crafter in ipairs(entry.crafters) do terms[#terms + 1] = crafter.name end
+            for _, crafter in ipairs(entry.crafters) do
+                terms[#terms + 1] = crafter.name
+                terms[#terms + 1] = crafter.professionLabel or ""
+            end
             entry.searchText = table.concat(terms, " "):lower()
             if not match then result.guild[#result.guild + 1] = entry end
             if personal then result.mine[#result.mine + 1] = entry end

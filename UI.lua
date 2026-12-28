@@ -161,6 +161,7 @@ local HELP_PAGES = {
     { title = "Commands & export", sections = {
         {"Window and guide", "/gc or /guildcraft - open or close the directory.\n/gc help or /gc ? - open this guide.\nYou can also use the minimap book and ? button. Drag either window to move it; Escape closes it."},
         {"Scanning and sharing", "/gc scan - record visible recipes in the open profession.\n/gc sync - exchange saved observations without opening windows.\n/gc import - explicitly open and read unread saved links once.\n/gc status - show sharing and unread-link status.\n/gc autolinks on - opt into automatic profession windows.\n/gc autolinks off - disable automatic opening (default); keep syncing."},
+        {"Profession specializations", "Characters and crafter details show labels such as Leatherworking (Tribal). Own spellbook specializations are detected automatically; learning or unlearning refreshes them. Search supports these labels. GuildCraft 0.11.0+ reports and relays this small metadata separately. Old versions still share recipes, but cannot report specializations. Profession links alone are not used to guess a specialization."},
         {"Characters and verification", "/gc characters - open the saved character table. Click Character, Status, Professions, Version or Roster check to sort; click again to reverse. Scroll with the mouse wheel, scrollbar or arrow buttons. Pins first groups bookmarks at the top; sorting and this choice are saved. Hover any row for full professions, verification and version-report dates. Pin, confirmed Hide locally, Restore and Verify guild remain available. Missing characters require two full checks before becoming inactive; recipes remain saved."},
         {"Local export for a future bridge", "/gc export - enable/update the local JSON export.\n/gc exportoff - disable it.\nAfter enabling, /reload or normal logout writes GuildCraftExportJSON into your account's SavedVariables/GuildCraft.lua file. A separate local bridge can read it. GuildCraft does not send anything to Discord; WoW addons cannot make arbitrary HTTP requests."},
         {"Clear your own recorded recipes", "/gc resetmine - clear this character's saved recipes and share removal records with other collectors. Reopen each current profession afterwards to record it again. Use this deliberately; it changes the shared directory."},
@@ -646,6 +647,11 @@ function GC:RefreshSummary(profList, entries, view, report)
             SingleLine(card.name, 19)
             card.stats = Label(card, "", 11, 77, -40, 300, C.muted)
             card.own = Label(card, "", 10, 77, -63, 300, C.muted)
+            SingleLine(card.own, 14)
+            Hint(card, "Profession", function()
+                local own = GC.character.professions[card.profKey]
+                return own and ("You: " .. GC:ProfessionLabel(GC.player, card.profKey, own) .. "\n" .. GC:Count(own.recipes) .. " recorded recipes") or "Your guild's recorded profession."
+            end)
             panel.cards[i] = card
         end
         card:SetPoint("TOPLEFT", ((i - 1) % 2) * 402, -math.floor((i - 1) / 2) * 96)
@@ -655,6 +661,7 @@ function GC:RefreshSummary(profList, entries, view, report)
         local count = missing and (counts[prof.key] or 0) or self:Count(prof.recipes)
         totalRecipes = totalRecipes + count
         local own = self.character.professions[prof.key]
+        if view == "missingMe" and own then card.name:SetText(self:ProfessionLabel(self.player, prof.key, own)) end
         local known = own and self:Count(own.recipes) or 0
         if missing then
             local unscanned = view == "missingMe" and not own
@@ -663,6 +670,8 @@ function GC:RefreshSummary(profList, entries, view, report)
         else
             card.stats:SetText(count .. " shared recipes  /  " .. prof.members .. " crafters")
             card.own:SetText(own and ("You know " .. known .. " of these recipes") or "Browse your guild's shared recipes")
+            local spec = own and self:ProfessionSpecialization(self.player, prof.key)
+            if spec then card.own:SetText("You: " .. spec .. " / " .. known .. " known") end
         end
         card:Show()
     end
@@ -753,6 +762,9 @@ function GC:RefreshUI()
     local own = self.selectedProf and self.character.professions[self.selectedProf]
     local all = self.selectedProf == "all"
     w.professionTitle:SetText(all and "All recipes" or (profession and profession.name or "Recipes"))
+    if not all and own and (view == "missingMe" or (normal and self.mineOnly)) then
+        w.professionTitle:SetText(self:ProfessionLabel(self.player, self.selectedProf, own))
+    end
     w.professionIcon:SetTexture(profession and profession.icon or self.unknownIcon)
     local crafterCount = profession and profession.members or 0
     if all then local names = {}; for _, entry in ipairs(list) do for _, c in ipairs(entry.crafters) do names[c.name] = true end end; crafterCount = self:Count(names) end
@@ -879,13 +891,14 @@ function GC:RefreshDetail(entry)
     for i, crafter in ipairs(entry.crafters) do
         local row = d.crafterRows[i]
         if not row then
-            row = Button(d, "", 430, 42, function(self)
+            row = Button(d, "", 430, 58, function(self)
                 -- Prepare a whisper; never send a chat message automatically.
                 if self.crafter and self.crafter.name ~= GC.player then ChatFrame_SendTell(self.crafter.name) end
             end)
             row.text:Hide()
             row.name = Label(row, "", 12, 10, -6, 250)
-            row.meta = Label(row, "", 9, 10, -25, 300, C.muted)
+            row.profession = SingleLine(Label(row, "", 10, 10, -23, 410, C.muted), 12)
+            row.meta = SingleLine(Label(row, "", 9, 10, -40, 410, C.muted), 11)
             row.state = Label(row, "", 10, 319, -8, 102, C.muted)
             row.state:SetJustifyH("RIGHT")
             row:SetScript("OnEnter", function(self)
@@ -894,6 +907,7 @@ function GC:RefreshDetail(entry)
                 local source = c.source == "link" and "Profession link" or c.source == "legacy" and "Older cache" or "Self scan"
                 GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
                 GameTooltip:AddLine(c.name, 1, 0.82, 0)
+                GameTooltip:AddLine(self.profession:GetText(), 0.9, 0.9, 0.9, true)
                 GameTooltip:AddLine(source .. " / recorded by " .. (c.observer or c.name), 1, 1, 1)
                 GameTooltip:AddLine("Observed " .. date("%d %b %Y %H:%M", c.scanned or 0), 0.8, 0.8, 0.8)
                 GameTooltip:AddLine("Click to open a whisper. Materials, cooldowns and availability are not verified.", 0.8, 0.8, 0.8, true)
@@ -903,8 +917,11 @@ function GC:RefreshDetail(entry)
             d.crafterRows[i] = row
         end
         row:ClearAllPoints()
-        row:SetPoint("TOPLEFT", 16, -crafterY - 39 - (i - 1) * 47)
+        row:SetPoint("TOPLEFT", 16, -crafterY - 39 - (i - 1) * 63)
         row.crafter = crafter
+        local profKey = entry.profKey or self.selectedProf
+        local profile = self.members[crafter.name] and self.members[crafter.name].professions[profKey]
+        row.profession:SetText(self:ProfessionLabel(crafter.name, profKey, profile))
         row.name:SetText(crafter.name .. (crafter.name == self.player and " (you)" or ""))
         local class = self.roster[crafter.name] and self.roster[crafter.name].class
         local color = class and RAID_CLASS_COLORS and RAID_CLASS_COLORS[class]
@@ -914,7 +931,7 @@ function GC:RefreshDetail(entry)
         row.state:SetText(self:IsOnline(crafter.name) and "|cff65d49cOnline|r" or (self.roster[crafter.name] and "Offline" or "Cached"))
         row:Show()
     end
-    d:SetHeight(math.max(525, crafterY + 46 + #entry.crafters * 47))
+    d:SetHeight(math.max(525, crafterY + 46 + #entry.crafters * 63))
 end
 
 function GC:RefreshMissingStatus()

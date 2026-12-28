@@ -55,7 +55,7 @@ function GC:Scan(manual)
     local count = GetNumTradeSkills()
     if not name or name == "UNKNOWN" or name == "" or not rank or count == 0 then return end
     local key, icon = self:ProfessionKey(name)
-    if not linked then self:PruneProfessions() end
+    if not linked then self:PruneProfessions(); self:RefreshOwnSpecializations() end
     local prior = linked and self.records[self:RecordID(owner, key, self.player)]
     local old = linked and prior and not prior.deleted and prior.prof or (not linked and self.character.professions[key])
     local prof = old and self:Copy(old) or { name = Text(name, 100), recipes = {} }

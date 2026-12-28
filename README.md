@@ -42,7 +42,7 @@ Then restart WoW to load all updated addon files. The public HTTPS clone does no
 
 ## Compatibility
 
-For **WoW 3.3.5 / Epoch Reborn**, Interface **30300**. Version **0.10.0** keeps the existing recipe protocol and exchanges recipes with older collectors, including **0.5.3, 0.6.0, 0.6.1, 0.7.0, 0.8.x and 0.9.x**. Shared missing lists require **0.8.0 or later** at both ends. The 0.3.x/0.4.x observation format is retained. Your character can receive shared recipes and read guild members' profession links without having any professions of its own.
+For **WoW 3.3.5 / Epoch Reborn**, Interface **30300**. Version **0.11.0** keeps the existing recipe protocol and exchanges recipes with older collectors, including **0.5.3, 0.6.0, 0.6.1, 0.7.0, 0.8.x, 0.9.x and 0.10.0**. Shared missing lists require **0.8.0 or later** at both ends. The 0.3.x/0.4.x observation format is retained. Your character can receive shared recipes and read guild members' profession links without having any professions of its own.
 
 A character in a different guild starts with that guild's own collection. Data is collected from visible professions, guild-chat links and other online collectors; it is not copied from another guild.
 
@@ -71,6 +71,10 @@ Open **Characters** at the bottom of the left menu, or use `/gc characters`. Sea
 The table separates **Character**, **Status**, **Professions**, **Version**, **Roster check** and actions. Click any of the five data headings to sort; click again to reverse. Version sorting compares version numbers numerically. Unknown versions and missing dates stay last within each pin group. **Pins first** is enabled by default and can be turned off to sort everyone together. Sorting and this choice are remembered across logins.
 
 Use the **mouse wheel**, drag the **scrollbar**, or use its **arrow buttons** to browse the list. Only seven rows are created and reused as you scroll. The summary shows saved, online, inactive and hidden counts; the footer shows the current range and search results. Profession names wrap within their column. Hover a row for the full profession list, status, roster-check date, addon version and report date. The tooltip follows the character under the mouse when scrolling or sorting. **Pin / Unpin**, confirmed **Hide locally**, **Restore** and **Verify guild** remain available.
+
+Character professions include reported specializations, for example **Leatherworking (Tribal)** or **Engineering (Gnomish)**. These labels appear in Characters, crafter details/tooltips, personal profession views and search. Generic guild categories retain their base profession name because different guild members can have different specializations.
+
+GuildCraft automatically checks the current character's learned specialization spells at login and after spell/skill changes. The character needs **GuildCraft 0.11.0+** to report a specialization. New collectors retain and relay the report while the character is offline. Older clients still exchange recipes normally. An unreported specialization is not guessed from recipe knowledge or a profession link. [Supported specializations and sync](docs/SPECIALIZATIONS.md).
 
 Small grey text shows each character's reported GuildCraft version. **(cached)** marks a last-known version from an offline character or an earlier session. Hover the row for the report date. **Version unknown** means no direct version report has been received; it does not mean the addon is missing. This reporting requires **0.6.1 or later** on the reporting character. Versions are remembered separately for each realm and guild. Update announcements are never treated as proof of the sender's installed version.
 

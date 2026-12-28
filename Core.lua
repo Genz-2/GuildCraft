@@ -1,4 +1,4 @@
-GuildCraft = { version = "0.10.0", prefix = "GuildCraft2", roster = {}, peers = {} }
+GuildCraft = { version = "0.11.0", prefix = "GuildCraft2", roster = {}, peers = {} }
 local GC = GuildCraft
 local UNKNOWN_ICON = "Interface\\Icons\\INV_Misc_QuestionMark"
 GC.unknownIcon = UNKNOWN_ICON
@@ -135,6 +135,7 @@ function GC:UpdateContext()
         self:OpenStore({})
     end
     self:RememberClientVersion(self.player, self.version)
+    self.specializationScanAt = GetTime() + 1
     self:Changed()
     if guild and GuildRoster then GuildRoster() end
     self.helloAt = GetTime() + 4
@@ -181,7 +182,10 @@ function GC:RecipeMatches(entry, query)
         return true
     end
     local parts = { entry.recipe.name or "", entry.recipe.category or "", entry.profName or "", entry.recipe.recipeItemName or "" }
-    for _, crafter in ipairs(entry.crafters or {}) do parts[#parts + 1] = crafter.name end
+    for _, crafter in ipairs(entry.crafters or {}) do
+        parts[#parts + 1] = crafter.name
+        parts[#parts + 1] = crafter.professionLabel or ""
+    end
     local haystack = table.concat(parts, " "):lower()
     for word in (query or ""):lower():gmatch("%S+") do
         if not haystack:find(word, 1, true) then return false end
@@ -201,6 +205,7 @@ function GC:GetCatalogue(profName, query, onlineOnly, mineOnly)
                 professions[key] = summary
             end
             summary.members = summary.members + 1
+            local professionLabel = self:ProfessionLabel(name, key, prof)
             for recipeKey, r in pairs(prof.recipes) do
                 summary.recipes[recipeKey] = true
                 if (key == profName or profName == "all") and (not onlineOnly or self:IsOnline(name)) and (not mineOnly or name == self.player) then
@@ -209,6 +214,7 @@ function GC:GetCatalogue(profName, query, onlineOnly, mineOnly)
                     if not entry then entry = { key = identity, recipeKey = recipeKey, profKey = key, profName = prof.name, recipe = r, crafters = {}, scanned = 0 }; recipes[identity] = entry end
                     if (prof.scanned or 0) >= entry.scanned then entry.recipe, entry.scanned = r, prof.scanned or 0 end
                     entry.crafters[#entry.crafters + 1] = { name = name, rank = prof.rank, maxRank = prof.maxRank,
+                        professionLabel = professionLabel,
                         scanned = r.observedAt or prof.scanned, source = r.source or prof.source or "self",
                         observer = r.observer or prof.observer or name }
                 end
@@ -271,6 +277,7 @@ GC.events:RegisterEvent("TRADE_SKILL_UPDATE")
 GC.events:RegisterEvent("TRADE_SKILL_CLOSE")
 GC.events:RegisterEvent("CHAT_MSG_ADDON")
 GC.events:RegisterEvent("SKILL_LINES_CHANGED")
+GC.events:RegisterEvent("SPELLS_CHANGED")
 GC.events:RegisterEvent("BAG_UPDATE")
 GC.events:RegisterEvent("CHAT_MSG_GUILD")
 GC.events:RegisterEvent("PLAYER_LOGOUT")
@@ -285,13 +292,15 @@ GC.events:SetScript("OnEvent", function(_, event, ...)
     elseif event == "CHAT_MSG_ADDON" then GC:Receive(...)
     elseif event == "CHAT_MSG_GUILD" then GC:CaptureChat(...)
     elseif event == "PLAYER_LOGOUT" then GC:FinishRosterVerification(); GC:UpdateExport(true)
-    elseif event == "SKILL_LINES_CHANGED" then GC:PruneProfessions()
+    elseif event == "SKILL_LINES_CHANGED" then GC:PruneProfessions(); GC.specializationScanAt = GetTime() + 1
+    elseif event == "SPELLS_CHANGED" then GC.specializationScanAt = GetTime() + 1
     elseif event == "BAG_UPDATE" then GC:Changed() end
 end)
 GC.events:SetScript("OnUpdate", function(_, elapsed)
     if not GC.character then return end
     local now = GetTime()
     GC:MembershipTick(now)
+    GC:SpecializationTick(now)
     GC:CaptureTick(now)
     if GC.scanAt and now >= GC.scanAt then GC.scanAt = nil; GC:Scan() end
     GC:SyncTick(now, elapsed)

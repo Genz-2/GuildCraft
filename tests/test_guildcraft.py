@@ -371,6 +371,127 @@ class GuildCraftTests(unittest.TestCase):
         for _, row in ipairs(w.profRows) do assert(-row.point[3]+row.height<466,'profession buttons fit above Characters') end
         ''')
 
+    def test_specializations_detect_refresh_clear_and_keep_recipe_wire_unchanged(self):
+        lua=client(scan=True,before_login="knownSpecs={[10660]=true}; IsSpellKnown=function(id) return knownSpecs[id] end")
+        lua.execute('''
+        local g=GuildCraft
+        local wire=g:RecordWire(g:RecordID('Alice','2259','Alice'))
+        assert(g:ProfessionLabel('Alice','2108',{name='Leatherworking'})=='Leatherworking (Tribal)')
+        knownSpecs={[10658]=true,[9787]=true,[17041]=true,[20222]=true,[28675]=true,[26798]=true}
+        g.events.scripts.OnEvent(g.events,'SPELLS_CHANGED');clock=2;g:SpecializationTick(clock)
+        assert(g:ProfessionLabel('Alice','2108',{name='Leatherworking'})=='Leatherworking (Elemental)')
+        assert(g:ProfessionLabel('Alice','2018',{name='Blacksmithing'})=='Blacksmithing (Master Axesmith)')
+        assert(g:ProfessionLabel('Alice','4036',{name='Engineering'})=='Engineering (Goblin)')
+        assert(g:ProfessionLabel('Alice','2259',{name='Alchemy'})=='Alchemy (Potion)')
+        assert(g:ProfessionLabel('Alice','3908',{name='Tailoring'})=='Tailoring (Mooncloth)')
+        assert(g:ProfessionLabel('Alice','7411',{name='Enchanting'})=='Enchanting')
+        local report=g:SpecializationReport('Alice');local controls=#g.controls
+        g:RefreshOwnSpecializations();assert(g:SpecializationReport('Alice')==report and #g.controls==controls)
+        assert(g:RecordWire(g:RecordID('Alice','2259','Alice'))==wire,'specialization changes do not retransmit profession recipes')
+        IsSpellKnown=function() error('temporarily unavailable') end
+        g:RefreshOwnSpecializations();assert(g:SpecializationReport('Alice')==report)
+        IsSpellKnown=function() return false end;g:RefreshOwnSpecializations()
+        assert(g:SpecializationReport('Alice').data=='' and g:SpecializationReport('Alice').stamp>report.stamp)
+        assert(g:ProfessionLabel('Alice','2108',{name='Leatherworking'})=='Leatherworking')
+        assert(g:RecordWire(g:RecordID('Alice','2259','Alice'))==wire)
+        -- 3.3.5 spellbook fallback, without assigning the local player's spec to linked owners.
+        IsSpellKnown=nil
+        GetNumSpellTabs=function() return 1 end
+        GetSpellTabInfo=function() return 'General',nil,0,1 end
+        local original=GetSpellInfo
+        GetSpellInfo=function(id) if id==10660 then return 'Tribal Leatherworking' end;return original(id) end
+        GetSpellName=function() return 'Tribal Leatherworking' end
+        g:RefreshOwnSpecializations();assert(g:ProfessionSpecialization('Alice','2108')=='Tribal')
+        assert(not g:SpecializationReport('Dave'))
+        ''')
+
+    def test_specialization_labels_search_character_crafters_personal_views_and_export(self):
+        lua=client(scan=True,before_login="IsSpellKnown=function(id) return id==10660 end")
+        lua.execute('''
+        local g=GuildCraft;local prof=g:Copy(g.character.professions['2259']);prof.name='Leatherworking'
+        g.character.professions['2108']=prof
+        g:PublishProfession('Alice','2108',prof,'self')
+        local wire=g:Encode(prof)
+        local chars=g:GetCharacterList('tribal')
+        assert(#chars==1 and chars[1].professions:find('Leatherworking (Tribal)',1,true))
+        local _,list=g:GetCatalogue('2108','tribal',false,false)
+        assert(#list==2 and list[1].crafters[1].professionLabel=='Leatherworking (Tribal)')
+        g:Toggle();g:SelectProfession('2108')
+        local d=g.window.detail
+        assert(d.crafterRows[1].profession:GetText()=='Leatherworking (Tribal)')
+        assert(d.crafterRows[1].height==58 and d.crafterRows[1].meta.height==11)
+        d.crafterRows[1].scripts.OnEnter(d.crafterRows[1])
+        assert(table.concat(GameTooltip.lines,' '):find('Leatherworking (Tribal)',1,true))
+        g.mineOnly=true;g:RefreshUI()
+        assert(g.window.professionTitle:GetText()=='Leatherworking (Tribal)')
+        g.mineOnly=false;g:RefreshUI();assert(g.window.professionTitle:GetText()=='Leatherworking','guild category must not inherit one member specialization')
+        local snapshot=GuildCraftAPI.GetSnapshot();local found
+        for _,p in ipairs(snapshot.members[1].professions) do if p.key=='2108' then found=p end end
+        assert(found.name=='Leatherworking' and found.displayName=='Leatherworking (Tribal)' and found.specialization=='Tribal')
+        assert(g:Encode(prof)==wire)
+        g:PublishProfession('Bob','2108',prof,'link',{observedAt=epoch})
+        g:StoreSpecializations('Bob',epoch,'10658',g:Hash('10658'))
+        chars=g:GetCharacterList('elemental');assert(#chars==1 and chars[1].name=='Bob')
+        g.verifiedMembers.Bob=nil;g:MemberState('Bob').inactive=true
+        chars=g:GetCharacterList('elemental');assert(#chars==1,'archived character details retain their last reported spec')
+        assert(not g:SpecializationReport('Bob'),'unverified archived reports must not be relayed')
+        ''')
+
+    def test_specialization_sync_offline_relay_clear_guild_scope_and_legacy_recipes(self):
+        alice=client(scan=True,before_login="IsSpellKnown=function(id) return id==10660 end")
+        bob=client('Bob')
+        network({'Alice':alice,'Bob':bob},steps=180)
+        bob.execute("assert(GuildCraft:ProfessionSpecialization('Alice','2108')=='Tribal')")
+        carol=client('Carol')
+        network({'Bob':bob,'Carol':carol},steps=180,start=200)
+        carol.execute("assert(GuildCraft:ProfessionSpecialization('Alice','2108')=='Tribal')")
+        alice.execute('IsSpellKnown=function() return false end;epoch=epoch+10;GuildCraft:RefreshOwnSpecializations()')
+        network({'Alice':alice,'Bob':bob},steps=120,start=400)
+        network({'Bob':bob,'Carol':carol},steps=350,start=550)
+        carol.execute('''
+        local g=GuildCraft;assert(g:SpecializationReport('Alice') and g:SpecializationReport('Alice').data=='')
+        assert(not g:ProfessionSpecialization('Alice','2108'))
+        g:AnnounceSpecializations();guild='Another Guild';g:UpdateContext();g:UpdateRoster()
+        assert(not g.specializationIDs and not g:SpecializationReport('Alice'))
+        guild='Test Guild';g:UpdateContext();g:UpdateRoster();assert(g:SpecializationReport('Alice').data=='')
+        ''')
+        old=client('Bob',scan=True,legacy='v0.10.0')
+        alice.execute('epoch=epoch+10;IsSpellKnown=function(id) return id==10660 end;GuildCraft:RefreshOwnSpecializations()')
+        network({'Alice':alice,'Bob':old},steps=300,start=950)
+        old.execute("assert(GuildCraft.members.Alice.professions['2259'].name=='Alchemy' and not GuildCraft.store.specializations)")
+        alice.execute("assert(GuildCraft.members.Bob.professions['2259'])")
+
+    def test_specialization_packets_validation_and_manifest_bounds(self):
+        lua=client()
+        lua.execute('''
+        local g=GuildCraft
+        local function Receive(owner,stamp,data,who,channel,hash)
+            g:Receive(g.prefix,g:Fields('SP',1,owner,stamp,data,hash or g:Hash(data)),channel or 'GUILD',who or owner)
+        end
+        Receive('Bob',epoch,'10660','Stranger');assert(not g:SpecializationReport('Bob'))
+        Receive('Bob',epoch,'10660','Carol');assert(not g:SpecializationReport('Bob'))
+        Receive('Bob',epoch+301,'10660');assert(not g:SpecializationReport('Bob'))
+        Receive('Bob',epoch,'999999');assert(not g:SpecializationReport('Bob'))
+        Receive('Bob',epoch,'10660,10660');assert(not g:SpecializationReport('Bob'))
+        Receive('Bob',epoch,'10660',nil,nil,'1');assert(not g:SpecializationReport('Bob'))
+        Receive('Bob',epoch,'10660');assert(g:ProfessionSpecialization('Bob','2108')=='Tribal')
+        Receive('Bob',epoch-1,'10658');assert(g:ProfessionSpecialization('Bob','2108')=='Tribal')
+        Receive('Bob',epoch+1,'10658','Carol','WHISPER');assert(g:ProfessionSpecialization('Bob','2108')=='Elemental')
+        for i=1,40 do
+            local name='Crafter'..i;g.verifiedMembers[name]=true
+            g:StoreSpecializations(name,epoch,'10660',g:Hash('10660'))
+        end
+        g:AnnounceSpecializations();local count,packets=0,0
+        while g.specializationIDs do
+            local p=g:SpecializationManifestPacket()
+            if p then
+                assert(#p[1]+#g.prefix<=254)
+                local f=g:ReadFields(p[1]);count=count+(#f-2)/3;packets=packets+1
+            end
+        end
+        assert(count==41 and packets>1)
+        ''')
+
     def test_recipe_sources_optional_and_known_missing_use_teaching_items_only(self):
         lua=client(scan=True)
         lua.execute('''
