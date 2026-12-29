@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.12.0
+
+- Add a compact Import (N) button beside the existing top filters, with instructions on hover.
+- Show a live import overview with overall processed/remaining counts, four step indicators and actual recipe-read percentages; animate server waits without inventing progress.
+- List every queued character and profession with scrolling, owner verification, per-link results and failure details on hover.
+- Retain completed results, include new links arriving during a pass, and clear the overview when changing guilds.
+- Keep progress local to the session, preserve saved data and the existing sync protocol, and leave automatic-opening preferences unchanged.
+
 ## 0.11.1
 
 - Remove the Automatic sharing / Manual link opening text from the window header.

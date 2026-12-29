@@ -1,6 +1,6 @@
 local GC = GuildCraft
 GC.updateURL = "https://github.com/Genz-2/GuildCraft/releases/latest"
-GC.releaseNotes = "Cleaner header. The unread-links status now shows /gc import to read saved profession links in one pass. Sharing and opening preferences are unchanged."
+GC.releaseNotes = "Import button with queue count, character names and live step progress. Scroll the full queue and results. Sync and opening preferences unchanged."
 
 local function Stable(value)
     if type(value) ~= "string" or #value > 24 then return end

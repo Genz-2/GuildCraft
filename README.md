@@ -42,7 +42,7 @@ Then restart WoW to load all updated addon files. The public HTTPS clone does no
 
 ## Compatibility
 
-For **WoW 3.3.5 / Epoch Reborn**, Interface **30300**. Version **0.11.1** keeps the existing recipe protocol and exchanges recipes with older collectors, including **0.5.3, 0.6.0, 0.6.1, 0.7.0, 0.8.x, 0.9.x and 0.10.x**. Shared missing lists require **0.8.0 or later** at both ends. The 0.3.x/0.4.x observation format is retained. Your character can receive shared recipes and read guild members' profession links without having any professions of its own.
+For **WoW 3.3.5 / Epoch Reborn**, Interface **30300**. Version **0.12.0** keeps the existing recipe protocol and exchanges recipes with older collectors, including **0.5.3, 0.6.0, 0.6.1, 0.7.0, 0.8.x, 0.9.x, 0.10.x and 0.11.x**. Shared missing lists require **0.8.0 or later** at both ends. The 0.3.x/0.4.x observation format is retained. Your character can receive shared recipes and read guild members' profession links without having any professions of its own.
 
 A character in a different guild starts with that guild's own collection. Data is collected from visible professions, guild-chat links and other online collectors; it is not copied from another guild.
 
@@ -62,7 +62,9 @@ Rank IDs in profession links are valid: for example, an Artisan Enchanting link 
 
 Sharing does not require automatic opening. If you explicitly want GuildCraft to open saved links, use **`/gc autolinks on`**. This opt-in persists across later logins; **`/gc autolinks off`** returns to the default and leaves synchronization enabled. **`/gc import`** requests a single pass through unread links and will also open profession windows.
 
-The **unread profession links** count at the bottom of GuildCraft refers to saved links whose recipes have not yet been read. It is not a count of unique characters. Use **`/gc import`** to read that saved queue; this single pass does not enable permanent automatic opening.
+The **unread profession links** count refers to saved links whose recipes have not yet been read. It is not a count of unique characters. Click **Import (N)** at the top to read that saved queue once, or use **`/gc import`**. Hover the button for instructions. This single pass does not enable permanent automatic opening.
+
+The **Profession import** overview shows the current/next character and profession, overall processed and remaining links, and four steps: **Open link, Prepare, Read recipes, Save**. Recipe percentages count visible rows whose materials are ready. Server waits use an animated indicator; combat, movement and other pauses show their reason. The scrollable queue lists every link and result. Unknown owners are identified by WoW before being named; the person who shared a forwarded link is shown separately on hover. Failed links remain unread even when the pass reaches 100% processed. Closing the overview keeps reading; click Import to reopen it, or to try unread links again after a finished pass. Progress is local to this session and resets on guild changes.
 
 When enabled, opening waits during combat, casting, crafting, movement, typing, held mouse/modifier buttons and other game windows, followed by three quiet seconds. It opens links one at a time and closes only its own imported views and tooltips. Failed automatic attempts retry after **30 seconds, 2 minutes, 10 minutes, then every 30 minutes** while online. Your manual profession windows and item links are preserved. A link may remain unread if the server cannot resolve it, its owner cannot be identified as a guild member, or the client does not expose the necessary data.
 

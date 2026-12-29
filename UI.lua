@@ -155,6 +155,7 @@ local HELP_PAGES = {
     { title = "Sharing & links", sections = {
         {"Guildies do not all need the addon", "A guildie can link their profession in guild chat. GuildCraft saves links it sees while you are online. Ordinary item links do not prove that the sender knows a recipe. Messages missed by every collector cannot be recovered."},
         {"Sharing without opening windows", "Saved recipes and guild missing lists synchronize automatically. GuildCraft does not open profession links by default, including after this update. Open your own profession or click a guild profession link to record visible recipes. Guild-chat links are still saved, but saving a link alone does not read all its recipes. Other collectors can share recipes they have already recorded."},
+        {"Import queue and progress", "Import (N) at the top reads saved profession links once. Hover for instructions. The progress overview lists every character and profession, with scrolling, processed/remaining counts and results. Its four steps are Open link, Prepare, Read recipes and Save. Recipe percentages count visible rows whose materials are ready; waiting for the server has an animated indicator rather than an invented percentage. Unsuccessful links remain unread. Close the overview to keep reading in the background; click Import to reopen it. The button does not enable permanent automatic opening."},
         {"Optional link opening", "/gc autolinks on explicitly enables background opening of saved links. It waits during movement and other game interactions, then opens and closes its own imported profession window. Failed links retry after 30 seconds, 2 minutes, 10 minutes, then every 30 minutes. /gc autolinks off disables opening while keeping synchronization enabled. /gc import requests one pass through unread links and will open profession windows. These options are not required for sharing."},
         {"Collectors can meet later", "Players can collect different links while the other is offline. When both collectors are online together, GuildCraft automatically exchanges saved observations, including data received from others. A periodic check every 5-6 minutes recovers missed updates; active transfers finish first. The original crafters can be offline. The footer shows transfer progress."},
     }},
@@ -360,7 +361,7 @@ function GC:BuildUI()
     local close = CreateFrame("Button", nil, window, "UIPanelCloseButton")
     close:SetPoint("TOPRIGHT", -7, -7)
     close:SetScript("OnClick", function() window:Hide() end)
-    local toolbarX = 740
+    local toolbarX = 620
     window.toolbar = {}
     local function ToolbarButton(text, width, click)
         local button = Button(window, text, width, 26, click)
@@ -386,6 +387,13 @@ function GC:BuildUI()
     end)
     window.search:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
     window.search:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+    window.importButton = ToolbarButton("Import (0)", 114, function() GC:OpenImportProgress() end)
+    Hint(window.importButton, "Import saved professions", function()
+        local pending = GC:CaptureQueueCounts()
+        return pending .. " unread profession links. Click to read the queue once, or view the current import. "
+            .. "Shows each character, profession, step and result. Opens profession windows one at a time; waits during combat, movement and other activities. "
+            .. "Close your own profession window first. Permanent automatic opening stays unchanged. Saved recipes still sync."
+    end)
     local online = ToolbarButton("Hide offline", 130, function()
         if GC.recipeView and GC.recipeView ~= "known" then return end
         GC.onlineOnly = not GC.onlineOnly; GC.recipeOffset = 0; GC:RefreshUI()
@@ -980,12 +988,187 @@ function GC:RefreshMissingStatus()
     end
 end
 
+local IMPORT_ROWS = 6
+local importStates = { queued = "Queued", reading = "Reading", done = "Read", failed = "Still unread", skipped = "Skipped" }
+
+local function ImportName(item)
+    return (item.owner or "Owner pending") .. " - " .. (item.name or "Profession")
+end
+
+function GC:ScrollImportQueue(delta)
+    local w = self.window and self.window.importPanel
+    if not w then return end
+    w.offset = math.max(0, math.min(w.maxOffset or 0, (w.offset or 0) + delta))
+    self:RefreshImportProgress()
+end
+
+function GC:BuildImportProgress()
+    local w = CreateFrame("Frame", "GuildCraftImportProgress", self.window)
+    self.window.importPanel = w
+    w:SetSize(650, 514); w:SetPoint("CENTER", self.window, "CENTER", 0, 0)
+    w:SetFrameLevel(self.window:GetFrameLevel() + 50)
+    Box(w, {0.045, 0.04, 0.03, 1}); w:EnableMouse(true)
+    w:SetMovable(true); w:RegisterForDrag("LeftButton"); w:SetClampedToScreen(true)
+    w:SetScript("OnDragStart", function(self) self:StartMoving() end)
+    w:SetScript("OnDragStop", function(self) self:StopMovingOrSizing() end)
+    w:SetScript("OnHide", function() GameTooltip:Hide() end)
+    UISpecialFrames[#UISpecialFrames + 1] = "GuildCraftImportProgress"
+    Label(w, "Profession import", 18, 20, -18, 350, C.accent)
+    w.activity = SingleLine(Label(w, "", 11, 430, -23, 174, C.accent), 15)
+    local close = CreateFrame("Button", nil, w, "UIPanelCloseButton")
+    close:SetPoint("TOPRIGHT", -3, -3); close:SetScript("OnClick", function() w:Hide() end)
+    Hint(close, "Close progress", "Reading continues. Click Import again to reopen this overview.")
+    w.summary = SingleLine(Label(w, "", 14, 20, -48, 610, C.accent), 19)
+    w.totalBar = Progress(w, 20, -73, 610, 10)
+    w.counts = SingleLine(Label(w, "", 11, 20, -91, 610, C.muted), 15)
+    w.current = SingleLine(Label(w, "", 13, 20, -115, 610, C.accent), 18)
+    w.state = Label(w, "", 11, 20, -139, 610); w.state:SetHeight(31); w.state:SetJustifyV("TOP")
+    w.steps = {}
+    for i, title in ipairs({"1. Open link", "2. Prepare", "3. Read recipes", "4. Save"}) do
+        local x = 20 + (i - 1) * 154
+        local step = { title = SingleLine(Label(w, title, 11, x, -178, 148, C.muted), 15),
+            bar = Progress(w, x, -200, 148, 7),
+            text = SingleLine(Label(w, "", 10, x, -214, 148), 14) }
+        w.steps[i] = step
+    end
+    w.queueTitle = SingleLine(Label(w, "Queue and results", 12, 20, -242, 610, C.accent), 16)
+    local function Wheel(_, delta) GC:ScrollImportQueue(-delta * 3) end
+    w.rows = {}
+    for i = 1, IMPORT_ROWS do
+        local row = Panel(w, 20, -264 - (i - 1) * 32, 592, 30)
+        row.name = SingleLine(Label(row, "", 11, 9, -8, 435), 15)
+        row.state = SingleLine(Label(row, "", 10, 450, -9, 132, C.muted), 14)
+        row.state:SetJustifyH("RIGHT")
+        row:EnableMouse(true); row:EnableMouseWheel(true); row:SetScript("OnMouseWheel", Wheel)
+        row:SetScript("OnEnter", function(self) GC:ShowImportTooltip(self) end)
+        row:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        w.rows[i] = row
+    end
+    w.scrollbar = CreateFrame("Slider", "GuildCraftImportScrollBar", w)
+    w.scrollbar:SetSize(16, 190); w.scrollbar:SetPoint("TOPLEFT", 622, -264)
+    w.scrollbar:SetOrientation("VERTICAL"); w.scrollbar:SetValueStep(1); Box(w.scrollbar)
+    w.scrollbar:SetThumbTexture("Interface\\Buttons\\UI-ScrollBar-Knob")
+    w.scrollbar:GetThumbTexture():SetSize(20, 28)
+    w.scrollbar:SetScript("OnValueChanged", function(_, value)
+        if w.refreshing then return end
+        local offset = math.max(0, math.min(w.maxOffset or 0, math.floor(value + 0.5)))
+        if offset ~= w.offset then w.offset = offset; GC:RefreshImportProgress() end
+    end)
+    w.scrollbar:EnableMouseWheel(true); w.scrollbar:SetScript("OnMouseWheel", Wheel)
+    w:EnableMouseWheel(true); w:SetScript("OnMouseWheel", Wheel)
+    w.range = SingleLine(Label(w, "", 10, 20, -465, 610, C.muted), 14)
+    Label(w, "Closing this overview keeps reading. Unread links can be tried again with Import.", 10, 20, -489, 610, C.muted)
+    w:SetScript("OnUpdate", function(self, elapsed)
+        self.animationElapsed = (self.animationElapsed or 0) + elapsed
+        if self.animationElapsed < 0.06 then return end
+        self.animationElapsed = 0
+        if self.active then
+            self.activity:SetText((self.waiting and "WAITING" or "WORKING") .. string.rep(".", math.floor(GetTime() * 3) % 4))
+            self.activity:SetAlpha(0.65 + 0.35 * math.abs(math.sin(GetTime() * 2)))
+            for _, step in ipairs(self.steps) do if step.indeterminate then UpdateProgress(step.bar, nil) end end
+        end
+    end)
+end
+
+function GC:OpenImportProgress()
+    if not self.window then self:BuildUI() end
+    if not self.window.importPanel then self:BuildImportProgress() end
+    if not self.manualCapture and not self.importJob and (self:CaptureQueueCounts() > 0 or not self.captureProgress) then
+        self:ImportNextLink(true)
+    end
+    self.window.importPanel:Show()
+    self:RefreshImportProgress()
+end
+
+function GC:ShowImportTooltip(row)
+    local item = row.item
+    if not item then return end
+    GameTooltip:SetOwner(row, "ANCHOR_RIGHT"); GameTooltip:ClearLines()
+    GameTooltip:AddLine(ImportName(item), 1, 0.82, 0)
+    GameTooltip:AddLine(importStates[item.state] or "Queued", 0.9, 0.9, 0.9)
+    if not item.owner then GameTooltip:AddLine("Owner is verified when WoW opens the link.", 0.9, 0.9, 0.9, true) end
+    if item.postedBy then GameTooltip:AddLine("Shared by: " .. item.postedBy, 0.68, 0.65, 0.58) end
+    if item.reason then GameTooltip:AddLine(item.reason, 1, 0.82, 0, true) end
+    if item.partial then GameTooltip:AddLine("Only visible recipes were read. WoW could not expose every category/filter.", 1, 0.82, 0, true) end
+    if item.rows and item.rows > 0 then
+        GameTooltip:AddLine(string.format("%d / %d visible recipes ready", item.read or 0, item.rows), 0.9, 0.9, 0.9)
+    end
+    GameTooltip:Show()
+end
+
+function GC:RefreshImportProgress(pending)
+    local w = self.window and self.window.importPanel
+    if not w or not w:IsShown() then return end
+    local p = self.captureProgress
+    local total, processed, done, failed, skipped = self:CaptureProgressCounts()
+    local remaining = total - processed
+    local current = p and p.items[p.next or p.current]
+    local running = p and p.running and (self.manualCapture or self.importJob or self.db.autoLinks == true)
+    local reason = running and self:CaptureWaitReason()
+    local percent = total > 0 and math.floor(processed / total * 100) or 0
+    w.active, w.waiting = running and true or false, reason and true or false
+    w.activity:SetText(running and (reason and "WAITING" or "WORKING") or (total == 0 and "IDLE" or "FINISHED"))
+    w.activity:SetAlpha(1)
+    w.summary:SetText(string.format("%d%%  -  %d / %d links processed  -  %d left", percent, processed, total, remaining))
+    UpdateProgress(w.totalBar, total > 0 and processed / total or 0)
+    w.counts:SetText(string.format("%d read  /  %d unsuccessful  /  %d skipped  /  %d unread in saved queue", done, failed, skipped, pending or self:CaptureQueueCounts()))
+    w.current:SetText(current and ((self.importJob and "Current: " or p.next and "Next: " or "Last: ") .. ImportName(current)) or "Waiting to open the first profession link")
+    local message
+    if reason then message = reason
+    elseif self.importJob then
+        if current and current.stage == 3 then
+            message = "Reading recipes and materials. Waiting for WoW to fill any missing item data."
+        else message = "Opening the profession and waiting for WoW to identify its owner." end
+    elseif running then message = "Preparing the next link. New links received during this pass join the queue."
+    elseif total == 0 then message = self.guildName and "No unread guild profession links. Links shared in guild chat appear here." or "Join a guild to collect profession links."
+    elseif failed > 0 or remaining > 0 then message = "Pass finished with unread links. Hover a result for details; click Import to try the saved queue again."
+    else message = "Pass complete. Saved recipes are shared with other guild collectors automatically." end
+    w.state:SetText(message)
+    if total == 0 then w.current:SetText("No profession link selected") end
+    for i, step in ipairs(w.steps) do
+        local stage = current and current.stage or 1
+        local value, detail = 0, "0% - queued"
+        if current and stage > i then value, detail = 1, "100% - done"
+        elseif current and i == 3 and current.rows and current.rows > 0 then
+            value = (current.read or 0) / current.rows
+            detail = string.format("%d%% - %d / %d recipes", math.floor(value * 100), current.read or 0, current.rows)
+        elseif current and i == stage and current.state == "reading" then
+            value, detail = nil, reason and "Waiting" or "Waiting for WoW"
+        elseif current and i == stage and current.state == "failed" then detail = "Incomplete" end
+        step.indeterminate = value == nil and running and not reason
+        if value == nil and not step.indeterminate then value = 0 end
+        step.text:SetText(detail); UpdateProgress(step.bar, value)
+        step.title:SetTextColor(unpack(current and stage == i and C.accent or C.muted))
+    end
+    w.maxOffset = math.max(0, total - IMPORT_ROWS)
+    w.offset = math.max(0, math.min(w.maxOffset, w.offset or 0))
+    w.refreshing = true
+    w.scrollbar:SetMinMaxValues(0, math.max(1, w.maxOffset)); w.scrollbar:SetValue(w.offset)
+    if w.maxOffset > 0 then w.scrollbar:Show() else w.scrollbar:Hide() end
+    w.refreshing = nil
+    for i, row in ipairs(w.rows) do
+        row.item = p and p.order[w.offset + i]
+        if row.item then
+            row:Show(); row.name:SetText(ImportName(row.item)); row.state:SetText(importStates[row.item.state])
+            row.name:SetTextColor(unpack(row.item.state == "reading" and C.accent or {0.9, 0.93, 0.96}))
+            row.state:SetTextColor(unpack(row.item.state == "done" and {0.4, 0.9, 0.4} or row.item.state == "failed" and C.accent or C.muted))
+            if GameTooltip:IsOwned(row) and GameTooltip:IsShown() then self:ShowImportTooltip(row) end
+        else
+            if GameTooltip:IsOwned(row) then GameTooltip:Hide() end
+            row:Hide()
+        end
+    end
+    w.range:SetText(total > 0 and string.format("%d - %d of %d links  |  Scroll to see every character and result", w.offset + 1, math.min(total, w.offset + IMPORT_ROWS), total) or "No links in this pass")
+end
+
 function GC:RefreshStatus()
     if not self.window then return end
     self:RefreshMissingStatus()
     local received, total = 0, 0
     for _, transfer in pairs(self.incoming or {}) do received = received + transfer.count; total = total + transfer.parts end
     local pending, retry, nextRetry = self:CaptureQueueCounts()
+    self.window.importButton.text:SetText("Import (" .. pending .. ")")
+    self:RefreshImportProgress(pending)
     local state = "Saved recipes sync automatically. Open a profession or click a guild link to record more."
     if self.importJob then
         local reason = self:CaptureWaitReason()
@@ -996,7 +1179,7 @@ function GC:RefreshStatus()
     elseif self.missingOutgoing then state = "Sharing the guild missing list... Keep playing while the sync finishes."
     elseif pending > 0 then
         local reason = self:CaptureWaitReason()
-        if not self.manualCapture and self.db.autoLinks ~= true then reason = "Use /gc import to read the saved queue."
+        if not self.manualCapture and self.db.autoLinks ~= true then reason = "Click Import to read the saved queue (/gc import)."
         elseif not self.manualCapture and pending == retry and not reason then
             reason = "Retrying automatically in " .. math.max(1, math.ceil((nextRetry or GetTime()) - GetTime())) .. " seconds."
         end

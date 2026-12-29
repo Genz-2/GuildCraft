@@ -1418,7 +1418,7 @@ class GuildCraftTests(unittest.TestCase):
             assert(#openedLinks==0 and closeCount==0 and not g.importJob,'receiving links or elapsed time must never open windows by default')
             g:Toggle(); g:SelectProfession('all')
             assert(not g.window.automationStatus)
-            assert(g.window.status:GetText():find('1 unread profession links. Use /gc import',1,true))
+            assert(g.window.status:GetText():find('1 unread profession links. Click Import',1,true))
             ''')
         bob.execute('''
         local g=GuildCraft
@@ -1454,6 +1454,117 @@ class GuildCraftTests(unittest.TestCase):
         for t=1,12 do clock=t; g:CaptureTick(clock) end
         assert(#openedLinks==2 and g:CaptureQueueCounts()==0)
         assert(g.window:IsShown() and g.members.Dave and g.members.Eve)
+        ''')
+
+    def test_import_button_progress_queue_names_and_completion(self):
+        lua = client()
+        lua.execute('''
+        local g=GuildCraft; g:Toggle()
+        g:CaptureChat('|Htrade:2259:300:300:D4:AAAA|h[Alchemy]|h','Dave',nil,nil,nil,nil,nil,nil,nil,nil,nil,'0xD4')
+        epoch=epoch+1
+        g:CaptureChat('|Htrade:2259:300:300:E5:AAAA|h[Alchemy]|h','Eve',nil,nil,nil,nil,nil,nil,nil,nil,nil,'0xE5')
+        g:RefreshStatus(); assert(g.window.importButton.text:GetText()=='Import (2)')
+        local b=g.window.importButton
+        assert(b.point[2]+b:GetWidth()+6==g.window.online.point[2],'toolbar stays aligned without overlap')
+        b.scripts.OnEnter(b); assert(table.concat(GameTooltip.lines,' '):find('one at a time',1,true))
+        combat=true; b.scripts.OnClick()
+        local w=g.window.importPanel
+        assert(w:IsShown() and #openedLinks==0 and g.manualCapture and not g.db.autoLinks)
+        assert(w.summary:GetText():find('0 / 2',1,true) and w.state:GetText():find('combat',1,true))
+        assert(w.rows[1].name:GetText()=='Dave - Alchemy' and w.rows[2].name:GetText()=='Eve - Alchemy')
+        assert(w.activity:GetText()=='WAITING')
+        local pass=g.captureProgress
+        b.scripts.OnClick(); assert(g.captureProgress==pass,'reopening must not reset an active pass')
+        w:Hide(); combat=false
+        clock=1; g:CaptureTick(clock); b.scripts.OnClick()
+        assert(g.captureProgress==pass and w.current:GetText():find('Dave',1,true))
+        local p0=w.steps[1].bar.fill.point
+        clock=1.2; w.scripts.OnUpdate(w,0.1)
+        assert(w.steps[1].bar.fill.point[2]~=p0[2],'indeterminate loading has visible activity')
+        clock=2; g:CaptureTick(clock); g:RefreshStatus()
+        assert(w.steps[1].text:GetText()=='100% - done' and w.steps[2].text:GetText()=='100% - done')
+        for t=3,12 do clock=t; g:CaptureTick(clock); g:RefreshStatus() end
+        assert(not pass.running and not g.manualCapture and not g.importJob)
+        assert(w.summary:GetText():find('100%',1,true) and w.summary:GetText():find('0 left',1,true))
+        assert(w.counts:GetText():find('2 read',1,true) and w.rows[1].state:GetText()=='Read')
+        assert(g.window.importButton.text:GetText()=='Import (0)' and not g.db.autoLinks)
+        assert(w.steps[4].text:GetText()=='100% - done')
+        assert(g.members.Dave and g.members.Eve,'progress preserves scanned ownership')
+        w:Hide(); b.scripts.OnClick()
+        assert(g.captureProgress==pass and w.counts:GetText():find('2 read',1,true),'an empty queue can reopen the completed results')
+        ''')
+
+    def test_import_progress_partial_data_failure_retry_and_context_isolation(self):
+        lua = client()
+        lua.execute('''
+        local g=GuildCraft; g:Toggle()
+        g:CaptureChat('|Htrade:2259:300:300:D4:AAAA|h[Alchemy]|h','Dave',nil,nil,nil,nil,nil,nil,nil,nil,nil,'0xD4')
+        local getReagent=GetTradeSkillReagentItemLink
+        function GetTradeSkillReagentItemLink(i,j) if i==2 then return nil end return getReagent(i,j) end
+        g:OpenImportProgress()
+        local w=g.window.importPanel
+        clock=1; g:CaptureTick(clock); clock=2; g:CaptureTick(clock); g:RefreshStatus()
+        local item=g.importJob.progress
+        assert(item.rows==2 and item.read==1)
+        assert(w.steps[3].text:GetText():find('50%',1,true))
+        assert(w.summary:GetText():find('0 / 1',1,true),'incomplete recipes must not count as a saved link')
+        for t=3,20 do clock=t; g:CaptureTick(clock); g:RefreshStatus() end
+        assert(not g.captureProgress.running and item.state=='failed' and g:CaptureQueueCounts()==1)
+        assert(w.counts:GetText():find('1 unsuccessful',1,true) and w.state:GetText():find('unread',1,true))
+        assert(w.steps[4].text:GetText():find('0%',1,true),'a failed read cannot claim to be saved')
+        w.rows[1].scripts.OnEnter(w.rows[1]); assert(table.concat(GameTooltip.lines,' '):find('in time',1,true))
+        GetTradeSkillReagentItemLink=getReagent
+        g:OpenImportProgress()
+        assert(g.captureProgress.items[item.id]~=item,'retry starts a fresh pass')
+        for t=21,28 do clock=t; g:CaptureTick(clock); g:RefreshStatus() end
+        assert(g:CaptureQueueCounts()==0 and w.summary:GetText():find('100%',1,true))
+        guild='Another guild'; g:UpdateContext(); g:RefreshStatus()
+        assert(not g.captureProgress and not g.importJob)
+        assert(w.counts:GetText():find('0 read',1,true) and not w.rows[1]:IsShown())
+        assert(not w.current:GetText():find('Dave',1,true),'the previous guild must never remain in the queue UI')
+        ''')
+
+    def test_import_progress_scrolls_all_links_and_handles_new_and_unknown_owners(self):
+        lua = client()
+        lua.execute('''
+        local g=GuildCraft; g:Toggle(); combat=true
+        for i=1,10 do
+            epoch=epoch+1
+            g:CaptureChat('|Htrade:2259:300:300:D4:AAA'..i..'|h[Alchemy]|h','Dave',nil,nil,nil,nil,nil,nil,nil,nil,nil,'0xD4')
+        end
+        g:OpenImportProgress(); local w=g.window.importPanel
+        assert(#g.captureProgress.order==10 and w.maxOffset==4 and w.scrollbar:IsShown())
+        w.rows[1].scripts.OnEnter(w.rows[1]); local previous=w.rows[1].item
+        w.scrollbar:SetValue(4)
+        assert(w.rows[1].item~=previous and w.range:GetText():find('5 - 10 of 10',1,true))
+        assert(w.rows[6].item==g.captureProgress.order[10])
+        epoch=epoch+1
+        g:CaptureChat('|Htrade:2259:300:300:E5:AAAA|h[Alchemy]|h','Dave')
+        clock=1; g:CaptureTick(clock); g:RefreshStatus(); g:ScrollImportQueue(100)
+        assert(#g.captureProgress.order==11 and w.maxOffset==5)
+        assert(w.rows[6].name:GetText()=='Owner pending - Alchemy')
+        w.rows[6].scripts.OnEnter(w.rows[6])
+        assert(table.concat(GameTooltip.lines,' '):find('Shared by: Dave',1,true))
+        local first=g.captureProgress.order[1]
+        g.store.inbox[first.id].state='scanned'
+        g:UpdateCaptureProgressQueue(); g:RefreshStatus()
+        assert(first.state=='done' and w.summary:GetText():find('1 / 11',1,true))
+        assert(#openedLinks==0 and not g.db.autoLinks)
+        for i=1,10 do g.store.inbox[g.captureProgress.order[i].id].state='scanned' end
+        combat=false
+        for t=2,10 do clock=t; g:CaptureTick(clock); g:RefreshStatus() end
+        local forwarded=g.captureProgress.order[11]
+        assert(forwarded.owner=='Eve' and forwarded.postedBy=='Dave' and forwarded.state=='done')
+        assert(w.rows[6].name:GetText()=='Eve - Alchemy','owner replaces the placeholder only after identification')
+        g:CaptureChat('|Htrade:2259:300:300:D4:BBBB|h[Alchemy]|h','Dave',nil,nil,nil,nil,nil,nil,nil,nil,nil,'0xD4')
+        clock=11; g:OpenImportProgress(); assert(g.importJob)
+        g:CaptureChat('|Htrade:2259:300:300:E5:BBBB|h[Alchemy]|h','Eve',nil,nil,nil,nil,nil,nil,nil,nil,nil,'0xE5')
+        clock=11.1; g:CaptureTick(clock); g:RefreshStatus()
+        assert(#g.captureProgress.order==2,'new arrivals appear while the current link is still loading')
+        assert(g:CaptureQueueCounts()==2)
+        guild='Elsewhere'; g:UpdateContext(); g:RefreshStatus()
+        assert(not g.importJob and not g.captureProgress and not g.manualCapture)
+        assert(not w.rows[1]:IsShown(),'switching guild mid-read clears the live queue')
         ''')
 
     def test_real_busy_states_report_correct_reason_and_resume(self):

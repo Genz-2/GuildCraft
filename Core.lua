@@ -1,4 +1,4 @@
-GuildCraft = { version = "0.11.1", prefix = "GuildCraft2", roster = {}, peers = {} }
+GuildCraft = { version = "0.12.0", prefix = "GuildCraft2", roster = {}, peers = {} }
 local GC = GuildCraft
 local UNKNOWN_ICON = "Interface\\Icons\\INV_Misc_QuestionMark"
 GC.unknownIcon = UNKNOWN_ICON
@@ -127,6 +127,7 @@ function GC:UpdateContext()
     self.sessionClientVersions = {}
     self.captureAttempts, self.captureRetryAt = {}, {}
     self.captureQuietUntil = nil
+    self.captureProgress = nil
     if self.ResetSync then self:ResetSync() end
     if guild then
         self.db.guilds[key] = self.db.guilds[key] or {}

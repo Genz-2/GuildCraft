@@ -116,6 +116,7 @@ function GC:RememberLink(parsed, sender, senderGUID, observedAt, knownOwner)
     local entry = { raw = parsed.raw, owner = owner, postedBy = self:ShortName(sender),
         observedAt = observedAt or time(), state = "pending" }
     self.store.inbox[id] = entry
+    if self.captureProgress and self.captureProgress.running then self.captureProgress.queueDirty = true end
     if owner and not knownOwner then
         if not self.records[self:RecordID(owner, key, self.player)] then
             self:PublishProfession(owner, key, { name = name, rank = parsed.rank, maxRank = parsed.maxRank,
@@ -279,6 +280,14 @@ function GC:CancelCapture()
     local ownsView = self:CaptureOwnsView(job)
     self:ClearCaptureTooltip(job)
     self.importJob = nil
+    local progress = self.captureProgress
+    local item = progress and progress.items[job.id]
+    if item then
+        item.state = job.entry.state == "scanned" and "done" or "failed"
+        item.reason = job.failure or (item.state == "failed" and "Reading interrupted. This link is still unread." or nil)
+        item.owner = job.entry.owner or item.owner
+        if item.state == "done" then item.stage = 5 end
+    end
     self.captureRetryAt = self.captureRetryAt or {}
     if job.entry.state == "scanned" then self.captureRetryAt[job.id] = nil
     else
@@ -334,6 +343,65 @@ function GC:CaptureQueueCounts()
     return pending, retry, nextRetry
 end
 
+local function Queued(entry)
+    if not entry or entry.state == "scanned" or entry.state == "invalid"
+        or (GC.rosterComplete and entry.owner and not GC.roster[entry.owner]) then return end
+    return GC:LinkedProfession(GC:ParseTradeLink(entry.raw))
+end
+
+-- Session-only progress: never changes saved observations or the sync protocol.
+function GC:UpdateCaptureProgressQueue()
+    local p = self.captureProgress
+    if not p or not p.running or p.context ~= self.contextKey then return end
+    p.queueDirty = nil
+    local added
+    for id, entry in pairs(self.store and self.store.inbox or {}) do
+        local key, name = Queued(entry)
+        if key and not p.items[id] then
+            p.items[id] = { id = id, owner = entry.owner, postedBy = entry.postedBy,
+                name = name, observedAt = entry.observedAt, state = "queued", stage = 1 }
+            p.order[#p.order + 1] = p.items[id]
+            added = true
+        end
+    end
+    if added then
+        table.sort(p.order, function(a, b)
+            if a.observedAt ~= b.observedAt then return a.observedAt < b.observedAt end
+            return a.id < b.id
+        end)
+    end
+    for _, item in ipairs(p.order) do
+        local entry = self.store.inbox[item.id]
+        if entry then item.owner = entry.owner or item.owner end
+        if item.state == "queued" and not Queued(entry) then
+            item.state = entry and entry.state == "scanned" and "done" or "skipped"
+            if item.state == "done" then item.stage = 5
+            else item.reason = "No longer an eligible guild profession link." end
+        end
+    end
+end
+
+function GC:StartCaptureProgress()
+    if not self.captureProgress or not self.captureProgress.running
+        or (not self.manualCapture and not self.importJob and self.db.autoLinks ~= true) then
+        self.captureProgress = { context = self.contextKey, running = true,
+            startedAt = GetTime(), items = {}, order = {} }
+        if self.window and self.window.importPanel then self.window.importPanel.offset = 0 end
+    end
+    self:UpdateCaptureProgressQueue()
+end
+
+function GC:CaptureProgressCounts()
+    local total, done, failed, skipped = 0, 0, 0, 0
+    for _, item in ipairs(self.captureProgress and self.captureProgress.order or {}) do
+        total = total + 1
+        if item.state == "done" then done = done + 1
+        elseif item.state == "failed" then failed = failed + 1
+        elseif item.state == "skipped" then skipped = skipped + 1 end
+    end
+    return total, done + failed + skipped, done, failed, skipped
+end
+
 function GC:PrintCaptureStatus()
     local pending, retry = self:CaptureQueueCounts()
     local reason = not self.manualCapture and self.db.autoLinks ~= true and "Automatic opening is off. Saved recipes still sync; use /gc import to read saved links."
@@ -349,11 +417,13 @@ end
 function GC:ImportNextLink(manual)
     if not self.guildName or not self.store then return end
     if manual then
+        self:StartCaptureProgress()
         self.manualCapture = self.manualCapture or {}
         if self.importJob then self:Print("Already reading a link. The remaining saved links are queued."); return end
     end
     if self.importJob then return end
     if not self.manualCapture and self.db.autoLinks ~= true then return end
+    self:UpdateCaptureProgressQueue()
     self.captureAttempts = self.captureAttempts or {}
     local chosen, chosenID
     for id, entry in pairs(self.store.inbox) do
@@ -371,19 +441,32 @@ function GC:ImportNextLink(manual)
     end
     if not chosen then
         self.manualCapture = nil
+        local p = self.captureProgress
+        if p then p.next = nil end
+        local total, processed = self:CaptureProgressCounts()
+        if p and p.running and processed == total then
+            p.running, p.finishedAt = false, GetTime()
+        end
         if manual then self:Print("No eligible unscanned guild profession links.") end
         return
     end
+    if self.captureProgress then self.captureProgress.next = chosenID end
     local reason = self:CaptureWaitReason()
     if reason then
         if manual then self:Print("Links queued. " .. reason) end
         return
     end
     if self.manualCapture then self.manualCapture[chosenID] = true end
+    self:StartCaptureProgress()
+    local progress = self.captureProgress
+    local item = progress.items[chosenID]
+    progress.current = chosenID
+    progress.next = nil
+    item.state, item.stage, item.reason, item.read, item.rows = "reading", 1, nil, nil, nil
     self.captureAttempts[chosenID] = (self.captureAttempts[chosenID] or 0) + 1
     local ok, filters = pcall(ReadFilters)
     self.importJob = { entry = chosen, id = chosenID, context = self.contextKey, deadline = GetTime() + 15,
-        next = GetTime() + 0.6, filters = ok and filters or {} }
+        next = GetTime() + 0.6, filters = ok and filters or {}, progress = item }
     local parsed = self:ParseTradeLink(chosen.raw)
     if not parsed then chosen.state = "invalid"; self:CancelCapture(); return end
     local name = GetSpellInfo(parsed.spell) or "Profession"
@@ -393,12 +476,16 @@ function GC:ImportNextLink(manual)
     local opened = SetItemRef and pcall(SetItemRef, chosen.raw, link, "LeftButton")
     self.importJob.view = self.openedTradeLink
     self:ClearCaptureTooltip(self.importJob)
-    if not opened then chosen.state = "failed"; self:CancelCapture() end
+    if not opened then
+        chosen.state = "failed"; self.importJob.failure = "WoW could not open this profession link."
+        self:CancelCapture()
+    end
     self:Changed()
 end
 
 function GC:CaptureTick(now)
     if not self.guildName then return end
+    if self.captureProgress and self.captureProgress.queueDirty then self:UpdateCaptureProgressQueue() end
     local job = self.importJob
     if not job then
         if (self.db.autoLinks == true or self.manualCapture) and now >= (self.captureAt or 0) then
@@ -410,11 +497,15 @@ function GC:CaptureTick(now)
     if job.context ~= self.contextKey then self:CancelCapture(); return end
     self:ClearCaptureTooltip(job)
     if Busy() then job.pausedAt = job.pausedAt or now; return end
-    if self:CaptureActivityReason() then self:CancelCapture(); return end
+    local activity = self:CaptureActivityReason()
+    if activity then job.failure = activity .. " This link remains unread."; self:CancelCapture(); return end
     if job.pausedAt then job.deadline = job.deadline + now - job.pausedAt; job.pausedAt = nil end
     if now < job.next then return end
     job.next = now + 0.6
-    if now > job.deadline then job.entry.state = "failed"; self:CancelCapture(); return end
+    if now > job.deadline then
+        job.entry.state = "failed"; job.failure = "WoW did not provide complete profession data in time."
+        self:CancelCapture(); return
+    end
     local linked, owner = IsTradeSkillLinked()
     if self.openedTradeLink ~= job.view then self:CancelCapture(); return end
     if self.tradeOpen and not linked then
@@ -429,8 +520,11 @@ function GC:CaptureTick(now)
     end
     local context = self:GetLinkedContext(owner)
     if not context then return end -- Owner/roster data can arrive after the trade-skill rows.
+    job.progress.owner = context.owner
     if not job.prepared then
+        job.progress.stage = 2
         job.full, job.prepared = ClearFilters(), true
+        job.progress.stage = 3
         self.tradeOpen = true
         return
     end
@@ -439,6 +533,7 @@ function GC:CaptureTick(now)
         local _, kind, _, expanded = GetTradeSkillInfo(i)
         if (kind == "header" or kind == "subheader") and not expanded then job.full = false end
     end
+    job.progress.partial = not job.full
     job.scanning = true
     local ok, complete = pcall(self.Scan, self)
     job.scanning = false
@@ -448,6 +543,7 @@ function GC:CaptureTick(now)
         self:Changed()
     elseif not ok then
         job.entry.state = "failed"
+        job.failure = "The profession could not be read. This link remains unread."
         self:CancelCapture()
     end
 end

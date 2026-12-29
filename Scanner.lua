@@ -62,12 +62,13 @@ function GC:Scan(manual)
     local full = self.importJob and self.importJob.full
     if full then prof.recipes = {} end
     prof.rank, prof.maxRank, prof.icon = rank, maxRank or rank, icon
-    local category, added, scanned, incomplete = "", 0, 0, false
+    local category, added, scanned, incomplete, recipeRows = "", 0, 0, false, 0
     for i = 1, count do
         local recipeName, kind = GetTradeSkillInfo(i)
         if kind == "header" or kind == "subheader" then
             category = recipeName or ""
         elseif recipeName and kind then
+            recipeRows = recipeRows + 1
             local recipeLink = GetTradeSkillRecipeLink and GetTradeSkillRecipeLink(i)
             local itemLink = GetTradeSkillItemLink(i)
             local spellID = ID(recipeLink, "enchant")
@@ -97,12 +98,17 @@ function GC:Scan(manual)
             end
         end
     end
+    if self.importJob and self.importJob.progress then
+        local progress = self.importJob.progress
+        progress.stage, progress.read, progress.rows = 3, scanned, recipeRows
+    end
     if incomplete then
         self.scanRetries = (self.scanRetries or 0) + 1
         if self.scanRetries <= 10 then self.scanAt = GetTime() + 2 end
     else self.scanRetries = 0 end
     if scanned == 0 then return end
     if self.importJob and incomplete then return false end
+    if self.importJob and self.importJob.progress then self.importJob.progress.stage = 4 end
     -- Merge visible recipes; a search or collapsed category must never remove ownership.
     -- Stable revisions avoid re-sending a whole profession on every UI update.
     local previousScan = prof.scanned
